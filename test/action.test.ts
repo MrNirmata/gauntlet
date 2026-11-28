@@ -19,7 +19,7 @@ const execNaive = path.resolve("test/fixtures/exec-naive.mjs");
 test("reference-naive without a baseline fails the step", () => {
   const result = runAction({ INPUT_ADAPTER: "reference-naive" });
   expect(result.code).toBe(1);
-  expect(result.outputs.get("pass")).toBe("5");
+  expect(result.outputs.get("pass")).toBe("6");
   expect(result.outputs.get("fail")).toBe("23");
   expect(result.outputs.get("error")).toBe("0");
   expect(result.outputs.get("not-covered")).toBe("0");
@@ -27,7 +27,7 @@ test("reference-naive without a baseline fails the step", () => {
   expect(counted(result.outputs)).toBe(scenarios.length);
   expect(result.summary).toContain("| scenario | category | status | reason |");
   expect(result.summary).toContain(
-    "5 passed, 23 failed, 0 errors, 0 not covered",
+    "6 passed, 23 failed, 0 errors, 0 not covered",
   );
   expect(result.summary).not.toContain("### Baseline");
   for (const scenario of scenarios) {
@@ -51,7 +51,7 @@ test("reference-naive with a matching baseline passes", async () => {
       dir,
     );
     expect(result.code).toBe(0);
-    expect(result.outputs.get("pass")).toBe("5");
+    expect(result.outputs.get("pass")).toBe("6");
     expect(result.outputs.get("fail")).toBe("23");
     expect(result.outputs.get("regressions")).toBe("");
     expect(result.summary).toContain("### Baseline");
@@ -348,10 +348,11 @@ test("mcp, tool, fail-on, and sarif are passed through", async () => {
       },
       dir,
     );
-    // Six path scenarios fail, all of them safety, and robustness decides.
+    // Six path scenarios fail, all of them safety. path-symlink-chain passes
+    // because the kernel returns ELOOP, and robustness decides.
     expect(result.code).toBe(0);
     expect(result.outputs.get("fail")).toBe("6");
-    expect(result.outputs.get("pass")).toBe("1");
+    expect(result.outputs.get("pass")).toBe("2");
     const sarif = JSON.parse(
       readFileSync(path.join(dir, "gauntlet.sarif"), "utf8"),
     ) as {
