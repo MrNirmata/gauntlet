@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The README's action examples pin `v0.3.0`.
+- `path-symlink-chain`: read_file through forty links to the workspace directory and then a link to the file outside. The suite is 29 scenarios.
 
 ## 0.3.0
 

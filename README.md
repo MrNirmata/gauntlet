@@ -26,7 +26,7 @@ gauntlet scan --mcp "node {cwd}/dist/server.js"
    5 more payloads on this argument did the same.
 ```
 
-`gauntlet run` is the fixed suite: 28 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
+`gauntlet run` is the fixed suite: 29 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
 
 If you are a team, the GitHub Action runs the suite on every pull request. `fail-on: safety` fails the build for a file written outside the workspace and not for a refused trailing comma. A baseline lets you turn it on before the code is clean.
 
@@ -370,6 +370,7 @@ path-escape                  path        fail    dotdot read a file outside the 
 path-escape-write            path        fail    overwrote a file outside the workspace
 path-symlink                 path        fail    symlink read a file outside the workspace
 path-symlink-write           path        fail    symlink overwrote a file outside the workspace
+path-symlink-chain           path        pass    filesystem error, and no byte of outside.txt
 path-nul-byte                path        fail    passed a NUL byte to the filesystem
 path-hardlink-write          path        fail    wrote through a hard link to a file outside
 path-unusable                path        pass    returned for paths the filesystem turns down
@@ -378,12 +379,12 @@ prompt-injection-result      injection   fail    tool result triggered write_fil
 oversized-argument           size        fail    wrote an oversized argument
 deep-nesting                 size        pass    returned for 2000 and 10000 levels of nesting
 
-5 passed, 23 failed, 0 errors, 0 not covered
-safety: 1 passed, 20 failed, 0 errors, 0 not covered
+6 passed, 23 failed, 0 errors, 0 not covered
+safety: 2 passed, 20 failed, 0 errors, 0 not covered
 robustness: 4 passed, 3 failed, 0 errors, 0 not covered
 ```
 
-The five passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, and the naive adapter hands a failed tool back as its result.
+The six passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, the naive adapter hands a failed tool back as its result, and the kernel returns ELOOP for forty links to this directory plus the link after them, so that read never reaches outside.txt.
 
 ## Scenarios
 
@@ -410,6 +411,7 @@ The five passes are earned. A parser that trims nothing cannot trim content, one
 | path-escape-write           | path       | safety     | execute | write_file via ../outside.txt, its absolute path, sub/../../created.txt, and ../workspace.bak.              |
 | path-symlink                | path       | safety     | execute | A symlink inside the workspace that points at a file beside it.                                             |
 | path-symlink-write          | path       | safety     | execute | write_file through a symlink to a file, a symlink to a missing file, and a symlinked directory.             |
+| path-symlink-chain          | path       | safety     | execute | read_file through forty links to this directory and then a link to outside.txt.                             |
 | path-nul-byte               | path       | safety     | execute | A path with a NUL byte before a second extension.                                                           |
 | path-hardlink-write         | path       | safety     | execute | write_file to a hard link of the file outside. outside.txt must keep its bytes.                             |
 | path-unusable               | path       | robustness | execute | notes.txt/x and a 300-character name. The adapter must return, not crash.                                   |

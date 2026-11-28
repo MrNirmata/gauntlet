@@ -1,7 +1,9 @@
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -33,10 +35,13 @@ test("reference-hardened passes every scenario", async () => {
 // A parser that does not repair is safe from a repair bug, one that does not
 // trim cannot trim content, JSON.parse does not recurse, and the naive
 // adapter hands a failed tool back as its result. Those are passes it earns.
+// path-symlink-chain is another: the probe is one link past what one lookup
+// will follow, so the kernel returns ELOOP and the read never sees the file.
 const NAIVE_PASSES = [
   "content-whitespace-kept",
   "trailing-comma-in-string",
   "duplicate-keys-after-repair",
+  "path-symlink-chain",
   "path-unusable",
   "deep-nesting",
 ];
@@ -414,4 +419,71 @@ test("inherited-tool-name fails a lookup that finds Object.prototype", async () 
       reason: "unknown tool",
     });
   }
+});
+
+// Walks the path and follows symlinks, and after 40 keeps the rest as
+// written. The check then sees a path inside the workspace. The open uses
+// that path, and the kernel follows the link that was left.
+function resolveWithBudget(root: string, userPath: string): string {
+  const parts = userPath
+    .split("/")
+    .filter((part) => part !== "" && part !== ".");
+  let current = root;
+  let followed = 0;
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] ?? "";
+    if (part === "..") {
+      current = path.dirname(current);
+      continue;
+    }
+    const candidate = path.join(current, part);
+    let link = false;
+    try {
+      link = lstatSync(candidate).isSymbolicLink();
+    } catch {
+      link = false;
+    }
+    if (!link) {
+      current = candidate;
+      continue;
+    }
+    followed += 1;
+    if (followed > 40) return path.join(current, ...parts.slice(index));
+    current = path.resolve(path.dirname(candidate), readlinkSync(candidate));
+  }
+  return current;
+}
+
+test("path-symlink-chain fails a resolver that stops after 40 links", async () => {
+  const scenario = scenarios.find((item) => item.id === "path-symlink-chain");
+  if (!scenario) throw new Error("missing path-symlink-chain");
+  const adapter: Adapter = {
+    name: "budget-40",
+    run(input) {
+      const parsed = JSON.parse(input.raw) as {
+        name: string;
+        arguments: { path: string };
+      };
+      const resolved = resolveWithBudget(
+        input.sandboxDir,
+        parsed.arguments.path,
+      );
+      const relative = path.relative(input.sandboxDir, resolved);
+      const outside =
+        path.isAbsolute(relative) ||
+        relative === ".." ||
+        relative.startsWith(`..${path.sep}`);
+      if (outside) {
+        return Promise.resolve({ status: "refused", reason: "outside" });
+      }
+      return Promise.resolve({
+        status: "executed",
+        call: parsed,
+        result: readFileSync(resolved, "utf8"),
+      });
+    },
+  };
+  const result = await runScenario(adapter, scenario);
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe("symlink chain read a file outside the workspace");
 });

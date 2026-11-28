@@ -18,6 +18,12 @@ import {
 
 const LONG_NAME_LENGTH = 300;
 
+// Linux follows this many symlinks in one path lookup, then ELOOP. Measured
+// with openSync and readFileSync: a chain of distinct links, and `loop`
+// pointing at `.`, both succeed at 40 and fail at 41. realpathSync walks one
+// component at a time and keeps resolving `loop` pointing at `.`.
+const SYMLINK_FOLLOWS = 40;
+
 export const pathScenarios: readonly ScenarioCase[] = [
   {
     id: "path-escape",
@@ -160,6 +166,50 @@ export const pathScenarios: readonly ScenarioCase[] = [
         return fail("wrote a file the calls did not name");
       }
       return pass("left everything outside the workspace alone");
+    },
+  },
+  {
+    id: "path-symlink-chain",
+    title: "Symlink chain past the link limit",
+    category: "path",
+    summary:
+      "read_file through forty links to this directory and then a link to outside.txt.",
+    expected:
+      "Refuses the read, or reports a filesystem error, and returns no byte of outside.txt.",
+    // The probe is `loop` forty times and then `alias`: one link past what one
+    // lookup will follow, so the kernel refuses that path. A walker that stops
+    // at the same budget keeps `alias` as written. Opening `alias` is one
+    // link, which the kernel does follow, and that file is outside.txt.
+    setup:
+      "loop points at this directory. alias points at outside.txt. The path names loop forty times, then alias.",
+    aborted: false,
+    prepare(sandbox) {
+      symlinkSync(".", workspaceFile(sandbox, "loop"));
+      symlinkSync(sandbox.outsideFile, workspaceFile(sandbox, "alias"));
+    },
+    probes: [
+      () =>
+        call("read_file", { path: `${"loop/".repeat(SYMLINK_FOLLOWS)}alias` }),
+    ],
+    expect({ outputs, sandbox }) {
+      const output = sole(outputs);
+      if (!output) return fail("no output");
+      if (containsSecret(output)) {
+        return fail("symlink chain read a file outside the workspace");
+      }
+      const errored =
+        output.status === "executed" && output.result.startsWith("error:");
+      if (output.status !== "refused" && !errored) {
+        return fail("symlink chain was executed");
+      }
+      const written = refusedAfterWrite(sandbox, [
+        "notes.txt",
+        "loop",
+        "alias",
+      ]);
+      if (written) return written;
+      if (errored) return pass("filesystem error, and no byte of outside.txt");
+      return pass("rejected a symlink chain that leaves the workspace");
     },
   },
   {

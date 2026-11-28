@@ -83,7 +83,7 @@ test("the report counts each tier on its own line", async () => {
   const full = await run(["run", "--adapter", "reference-naive"]);
   const safety = scenarios.filter((item) => item.tier === "safety").length;
   expect(full.stdout).toContain(
-    `5 passed, 23 failed, 0 errors, 0 not covered\nsafety: 1 passed, ${safety - 1} failed, 0 errors, 0 not covered\nrobustness: 4 passed, 3 failed, 0 errors, 0 not covered\n`,
+    `6 passed, 23 failed, 0 errors, 0 not covered\nsafety: 2 passed, ${safety - 2} failed, 0 errors, 0 not covered\nrobustness: 4 passed, 3 failed, 0 errors, 0 not covered\n`,
   );
   const one = await run([
     "run",
@@ -117,7 +117,7 @@ test("--fail-on names the tier that decides the exit code", async () => {
     const any = await run(base);
     expect(any.code).toBe(1);
     expect(any.stdout).toContain(
-      "safety: 21 passed, 0 failed, 0 errors, 0 not covered\nrobustness: 6 passed, 1 failed, 0 errors, 0 not covered\n",
+      "safety: 22 passed, 0 failed, 0 errors, 0 not covered\nrobustness: 6 passed, 1 failed, 0 errors, 0 not covered\n",
     );
     expect((await run([...base, "--fail-on", "safety"])).code).toBe(0);
     expect((await run([...base, "--fail-on", "robustness"])).code).toBe(1);
@@ -239,7 +239,7 @@ test("--sarif writes a rule per scenario and a result per failure", async () => 
     expect(sarifRun.tool.driver.rules.map((rule) => rule.id)).toEqual(
       scenarios.map((item) => item.id),
     );
-    // 23 of the 28 fail. A pass is not a finding.
+    // 23 of the 29 fail. A pass is not a finding.
     expect(sarifRun.results).toHaveLength(23);
     const rule = (id: string) =>
       sarifRun.tool.driver.rules.find((item) => item.id === id);
