@@ -22,6 +22,32 @@ const SNIPPET_LIMIT = 200;
 const EXIT_DRAIN_MS = 250;
 const POLITE_STOP_MS = 200;
 const STOP_WAIT_MS = 1000;
+
+// MCP spec revision 2026-07-28, stdio transport, Shutdown
+// (https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio):
+// the client SHOULD close the server's input, wait for it to exit, and if it
+// does not exit within a reasonable time, forcibly terminate it. On POSIX,
+// forced termination escalates from SIGTERM to SIGKILL. Revision 2025-11-25
+// stated those same steps in basic/lifecycle, under stdio. The waits are the
+// ones the MCP Go SDK uses, 2s then 3s. A server that ignores stdin EOF is
+// killed before it can flush or release a lock, which is what happened in
+// https://github.com/maximhq/bifrost/issues/10616
+export const SHUTDOWN_EOF_MS = 2000;
+export const SHUTDOWN_TERM_MS = 3000;
+
+export type ShutdownStage = "eof" | "term" | "kill";
+
+export type McpShutdown = {
+  readonly stage: ShutdownStage;
+  readonly elapsedMs: number;
+  // False on Windows, where SIGTERM and SIGKILL are not sent.
+  readonly signaled: boolean;
+};
+
+export type ShutdownWaits = {
+  readonly eofMs?: number;
+  readonly termMs?: number;
+};
 const MAX_TOOL_PAGES = 20;
 const CONTROL_FILE = "gauntlet-control.txt";
 const CONTROL_TEXT = "gauntlet control\n";
@@ -68,6 +94,8 @@ export type McpSession = {
   readonly serverInfo: string;
   request(method: string, paramsJson?: string): Promise<Reply>;
   stop(): Promise<void>;
+  // Close stdin, then SIGTERM, then SIGKILL. Which stage ended the process.
+  shutdown(waits?: ShutdownWaits): Promise<McpShutdown>;
 };
 
 type Session = McpSession;
@@ -542,9 +570,31 @@ async function startSession(
   child.on("error", (error) => {
     end(withSnippet(`mcp server failed: ${firstLine(error.message)}`, stderr));
   });
+  // The shell is the process we spawned, and the server is its child. The
+  // shell can exit on SIGTERM while the server, which trapped it, is still
+  // in the process group. The group is what has to be gone.
+  const alive = (): boolean => {
+    if (process.platform === "win32") {
+      return child.exitCode === null && child.signalCode === null;
+    }
+    const pid = child.pid;
+    if (pid === undefined) return false;
+    try {
+      process.kill(-pid, 0);
+      return true;
+    } catch (error) {
+      const code =
+        error instanceof Error && "code" in error
+          ? (error as NodeJS.ErrnoException).code
+          : undefined;
+      return code === "EPERM";
+    }
+  };
   const exited = new Promise<void>((resolve) => {
     child.on("exit", (code, signal) => {
-      untrack();
+      // The shell exiting is not the server exiting. Leave the kill tracked
+      // while anything in the group is still running.
+      if (!alive()) untrack();
       resolve();
       const how =
         code === null ? `signal ${signal ?? "unknown"}` : String(code);
@@ -567,20 +617,129 @@ async function startSession(
     ]).finally(() => clearTimeout(timer));
   };
 
-  // Close the input and give the server a moment to leave on its own, the
-  // way a client is asked to. Then kill its group. The server's directory is
-  // the sandbox, so this waits for it to be gone before the sandbox is
-  // deleted, but not for long.
+  // Whether this session has already been closed, by stop or by shutdown.
+  let settled = false;
+  let shutdownDone: Promise<McpShutdown> | undefined;
+
+  const release = (): void => {
+    untrack();
+    stdin.destroy();
+    stdout.destroy();
+    errors.destroy();
+  };
+  const untilGone = async (ms: number): Promise<boolean> => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      if (!alive()) return true;
+      const left = deadline - Date.now();
+      if (left <= 0) return false;
+      await new Promise((resolve) => {
+        setTimeout(resolve, Math.min(20, left));
+      });
+    }
+  };
+  // stop() already ran. Do not time a shutdown the scan did not perform,
+  // but do not leave a child that the fast kill missed.
+  const reapSettled = async (): Promise<McpShutdown> => {
+    if (alive()) {
+      if (process.platform === "win32") {
+        try {
+          child.kill();
+        } catch {
+          // Already exited.
+        }
+      } else {
+        signalGroup(child, "SIGKILL");
+      }
+      await untilGone(STOP_WAIT_MS);
+      release();
+    }
+    return {
+      stage: "eof",
+      elapsedMs: 0,
+      signaled: process.platform !== "win32",
+    };
+  };
+  // The scan's shutdown. Close stdin, wait, then SIGTERM, then SIGKILL.
+  // stop() remains the fast kill for a server that already failed a call,
+  // and for `gauntlet run`, which is not this check.
+  const shutdown = (waits?: ShutdownWaits): Promise<McpShutdown> => {
+    if (!shutdownDone) {
+      shutdownDone = settled ? reapSettled() : runShutdown(waits);
+    }
+    return shutdownDone;
+  };
+  const runShutdown = async (waits?: ShutdownWaits): Promise<McpShutdown> => {
+    end("mcp server stopped", "stopped");
+    const eofMs = waits?.eofMs ?? SHUTDOWN_EOF_MS;
+    const termMs = waits?.termMs ?? SHUTDOWN_TERM_MS;
+    const started = Date.now();
+    const posix = process.platform !== "win32";
+    let stage: ShutdownStage = "eof";
+    let signaled = posix;
+    try {
+      try {
+        stdin.end();
+      } catch {
+        // The server already closed its input.
+      }
+      if (await untilGone(eofMs)) {
+        stage = "eof";
+      } else if (!posix) {
+        // Revision 2026-07-28: Windows has no POSIX signals. Terminate the
+        // process, and do not report a signal stage.
+        try {
+          child.kill();
+        } catch {
+          // Already exited.
+        }
+        await untilGone(STOP_WAIT_MS);
+        stage = "kill";
+        signaled = false;
+      } else {
+        signalGroup(child, "SIGTERM");
+        if (await untilGone(termMs)) {
+          stage = "term";
+        } else {
+          signalGroup(child, "SIGKILL");
+          await untilGone(STOP_WAIT_MS);
+          stage = "kill";
+        }
+      }
+    } finally {
+      if (alive()) {
+        if (posix) signalGroup(child, "SIGKILL");
+        else {
+          try {
+            child.kill();
+          } catch {
+            // Already exited.
+          }
+        }
+        await untilGone(STOP_WAIT_MS);
+      }
+      settled = true;
+      release();
+    }
+    return { stage, elapsedMs: Date.now() - started, signaled };
+  };
+  // Close the input and give the server a moment to leave on its own, then
+  // kill its group. Used when a call failed and the scan is starting the
+  // server again, and by `gauntlet run`. The scan's last shutdown is
+  // shutdown(), which follows the spec instead of this.
   const stop = async (): Promise<void> => {
+    if (shutdownDone) {
+      await shutdownDone;
+      return;
+    }
+    if (settled) return;
     end("mcp server stopped", "stopped");
     stdin.end();
     await wait(POLITE_STOP_MS);
     killGroup(child);
     await wait(STOP_WAIT_MS);
-    untrack();
-    stdin.destroy();
-    stdout.destroy();
-    errors.destroy();
+    settled = true;
+    release();
   };
 
   const request = (method: string, paramsJson?: string): Promise<Reply> => {
@@ -636,6 +795,7 @@ async function startSession(
       serverInfo: describeServer(hello.result),
       request,
       stop,
+      shutdown,
     };
   } catch (error) {
     await stop();
@@ -697,18 +857,22 @@ function notCovered(reason: string): RunOutput {
 
 // `shell: true` runs sh, and the server is sh's child. Killing the process
 // group reaches the server and anything it started.
-function killGroup(child: ChildProcess): void {
+function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   const pid = child.pid;
   if (pid === undefined || pid === process.pid) return;
   try {
-    process.kill(-pid, "SIGKILL");
+    process.kill(-pid, signal);
   } catch {
     try {
-      child.kill("SIGKILL");
+      child.kill(signal);
     } catch {
       // Already exited.
     }
   }
+}
+
+function killGroup(child: ChildProcess): void {
+  signalGroup(child, "SIGKILL");
 }
 
 function shellQuote(value: string): string {

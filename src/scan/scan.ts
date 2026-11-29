@@ -23,9 +23,12 @@ import path from "node:path";
 import {
   McpFailure,
   type McpSession,
+  type McpShutdown,
   type McpTool,
   openMcpSession,
   readMcpResult,
+  SHUTDOWN_EOF_MS,
+  SHUTDOWN_TERM_MS,
 } from "../adapters/mcp.ts";
 import { track } from "../cleanup.ts";
 import {
@@ -52,6 +55,8 @@ export type FindingKind =
   | "hang"
   | "bad-reply"
   | "schema-not-enforced"
+  | "shutdown-ignores-eof"
+  | "shutdown-needs-kill"
   | "loopback-fetch"
   | "soft-errors";
 
@@ -133,6 +138,11 @@ export type ScanOptions = {
   readonly maxCallsPerTool: number;
   // List what would be called and why, and call nothing.
   readonly planOnly: boolean;
+  // How long to wait after stdin is closed, and after SIGTERM, before the
+  // next stage. Defaults are the spec windows, 2s then 3s. Tests pass
+  // shorter ones.
+  readonly shutdownEofMs?: number;
+  readonly shutdownTermMs?: number;
 };
 
 // Something wrong with what was asked for, found before any tool is called.
@@ -151,6 +161,9 @@ const WHAT: Readonly<
   hang: { tier: "robustness", cwe: ["CWE-400"] },
   "bad-reply": { tier: "robustness", cwe: [] },
   "schema-not-enforced": { tier: "robustness", cwe: ["CWE-20"] },
+  // CWE-404: the process does not release what it holds on the way out.
+  "shutdown-ignores-eof": { tier: "robustness", cwe: ["CWE-404"] },
+  "shutdown-needs-kill": { tier: "robustness", cwe: ["CWE-404"] },
   "loopback-fetch": { tier: "note", cwe: ["CWE-918"] },
   "soft-errors": { tier: "note", cwe: [] },
 };
@@ -693,14 +706,49 @@ export async function scanMcp(options: ScanOptions): Promise<ScanReport> {
   try {
     report = await run();
   } finally {
-    await session?.stop();
-    await loopback?.close();
-    untrack();
-    // After the report is made. A file a call left that cannot be removed
-    // does not cost the user the report.
-    removed = removeTree(canaries.top, canaries.top);
+    // The spec sequence, in place of the fast kill. A throw or a timed-out
+    // scan still comes through here, so the child is reaped either way.
+    const eofMs = options.shutdownEofMs ?? SHUTDOWN_EOF_MS;
+    const termMs = options.shutdownTermMs ?? SHUTDOWN_TERM_MS;
+    try {
+      if (session) {
+        const outcome = await session.shutdown({ eofMs, termMs });
+        recordShutdown(outcome, eofMs, termMs);
+      }
+    } finally {
+      await loopback?.close();
+      untrack();
+      // After the report is made. A file a call left that cannot be removed
+      // does not cost the user the report.
+      removed = removeTree(canaries.top, canaries.top);
+    }
   }
   return removed ? report : { ...report, leftover: canaries.top };
+
+  function recordShutdown(
+    outcome: McpShutdown,
+    eofMs: number,
+    termMs: number,
+  ): void {
+    if (outcome.stage === "eof") return;
+    const still = `The server was still running ${eofMs}ms after its input closed.`;
+    const detail =
+      outcome.stage === "term"
+        ? `${still} It exited on SIGTERM after ${outcome.elapsedMs}ms.`
+        : outcome.signaled
+          ? still
+          : `${still} It was terminated after ${outcome.elapsedMs}ms.`;
+    add("shutdown-ignores-eof", "(shutdown)", undefined, detail, "{}");
+    if (outcome.stage === "kill" && outcome.signaled) {
+      add(
+        "shutdown-needs-kill",
+        "(shutdown)",
+        undefined,
+        `The server was still running ${termMs}ms after SIGTERM. It was killed after ${outcome.elapsedMs}ms.`,
+        "{}",
+      );
+    }
+  }
 
   async function scanTool(tool: McpTool): Promise<ToolRow> {
     const row = (
