@@ -28,6 +28,10 @@ const FIX: Readonly<Record<FindingKind, string>> = {
   "bad-reply": "Answer every request with a result or an error.",
   "schema-not-enforced":
     "Check the arguments against the schema the tool publishes before running it.",
+  "shutdown-ignores-eof":
+    "Exit when stdin reaches EOF: that is the client's shutdown signal, and it is when files are flushed and locks released.",
+  "shutdown-needs-kill":
+    "Exit on SIGTERM as well: a client sends it when the server ignores stdin EOF, and SIGKILL follows.",
   "loopback-fetch":
     "If the server can run where other services are reachable, refuse loopback and private addresses.",
   "soft-errors":

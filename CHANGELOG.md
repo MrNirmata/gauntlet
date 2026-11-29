@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `gauntlet scan` shuts the server down by closing its input, waiting 2s, sending SIGTERM, waiting 3s, then SIGKILL (MCP spec revision 2026-07-28, stdio transport, Shutdown). On Windows, which has no POSIX signals, it closes the input and then terminates the process. A server that ignores stdin EOF is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`.
 - The README's action examples pin `v0.3.0`.
 - `path-symlink-chain`: read_file through forty links to the workspace directory and then a link to the file outside. The suite is 29 scenarios.
 

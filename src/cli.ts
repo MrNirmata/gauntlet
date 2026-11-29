@@ -312,6 +312,8 @@ const SCAN_KINDS: readonly string[] = [
   "hang",
   "bad-reply",
   "schema-not-enforced",
+  "shutdown-ignores-eof",
+  "shutdown-needs-kill",
   "loopback-fetch",
   "soft-errors",
 ];
