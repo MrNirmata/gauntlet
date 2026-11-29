@@ -833,9 +833,13 @@ async function resolveRunAdapter(
   }
   const adapter = await resolveAdapter(flags.mode.spec, stderr);
   if (!adapter || flags.name === undefined) return adapter;
+  // A renamed adapter is the same adapter. Keep runWhileValidating, or a
+  // scenario that aborts during validation is not-covered under --name.
+  const validate = adapter.runWhileValidating?.bind(adapter);
   return {
     name: flags.name,
     run: (input) => adapter.run(input),
+    ...(validate === undefined ? {} : { runWhileValidating: validate }),
     close: () => adapter.close?.() ?? Promise.resolve(),
   };
 }

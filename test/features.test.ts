@@ -150,7 +150,12 @@ test("scenario and category filters add up and keep report order", async () => {
     "--scenario",
     "truncated-json",
   ]);
-  expect(rowIds(both.stdout)).toEqual(["truncated-json", "stream-aborted"]);
+  expect(rowIds(both.stdout)).toEqual([
+    "truncated-json",
+    "stream-aborted",
+    "abort-during-validation",
+    "validator-never-settles",
+  ]);
 });
 
 test("an unknown scenario or category exits 2", async () => {
@@ -270,7 +275,7 @@ test("junit writes one testcase per scenario", async () => {
     expect(result.code).toBe(1);
     const xml = readFileSync(file, "utf8");
     expect(xml).toContain(
-      `<testsuite name="reference-naive" tests="${scenarios.length}" failures="23" errors="0" skipped="0">`,
+      `<testsuite name="reference-naive" tests="${scenarios.length}" failures="25" errors="0" skipped="0">`,
     );
     expect(xml.match(/<testcase /g)).toHaveLength(scenarios.length);
     expect(xml).toContain(

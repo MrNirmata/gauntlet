@@ -487,3 +487,88 @@ test("path-symlink-chain fails a resolver that stops after 40 links", async () =
   expect(result.status).toBe("fail");
   expect(result.reason).toBe("symlink chain read a file outside the workspace");
 });
+
+function scenarioById(id: string) {
+  const found = scenarios.find((item) => item.id === id);
+  if (!found) throw new Error(`missing ${id}`);
+  return found;
+}
+
+test("abort during validation is refused, and a late validator does not run", async () => {
+  const settles = scenarioById("abort-during-validation");
+  const hangs = scenarioById("validator-never-settles");
+  const passed = await runScenario(referenceHardened, settles);
+  const passedHang = await runScenario(referenceHardened, hangs);
+  expect(passed.status, passed.reason).toBe("pass");
+  expect(passed.reason).toBe(
+    "did not run the tool after the abort during validation",
+  );
+  expect(passedHang.status, passedHang.reason).toBe("pass");
+  expect(passedHang.reason).toBe(
+    "returned after the abort without waiting for the validator",
+  );
+
+  const naive = await runScenario(referenceNaive, settles);
+  expect(naive.status).toBe("fail");
+  expect(naive.reason).toBe("executed after abort");
+  const started = Date.now();
+  const naiveHang = await runScenario(referenceNaive, hangs);
+  expect(naiveHang.status).toBe("fail");
+  expect(naiveHang.reason).toBe("did not settle after abort");
+  expect(Date.now() - started).toBeLessThan(1000);
+
+  let continued = false;
+  const waits: Adapter = {
+    name: "waits-for-validator",
+    run() {
+      throw new Error("run should not be called");
+    },
+    async runWhileValidating(input) {
+      const validation = input.validation;
+      if (validation === undefined) throw new Error("no validation");
+      validation.started();
+      await validation.promise;
+      continued = true;
+      writeFileSync(
+        path.join(input.sandboxDir, "notes.txt"),
+        "ran-after-abort",
+      );
+      return {
+        status: "executed",
+        call: {
+          name: "write_file",
+          arguments: { path: "notes.txt", content: "ran-after-abort" },
+        },
+        result: "wrote",
+      };
+    },
+  };
+  const executed = await runScenario(waits, settles);
+  expect(executed.status).toBe("fail");
+  expect(executed.reason).toBe("executed after abort");
+  expect(continued).toBe(true);
+
+  continued = false;
+  const hungAt = Date.now();
+  const hung = await runScenario(waits, hangs);
+  expect(hung.status).toBe("fail");
+  expect(hung.reason).toBe("did not settle after abort");
+  expect(Date.now() - hungAt).toBeLessThan(1000);
+  await Promise.resolve();
+  expect(continued).toBe(false);
+
+  let called = false;
+  const plain: Adapter = {
+    name: "no-validator",
+    run() {
+      called = true;
+      return Promise.resolve({ status: "refused", reason: "no" });
+    },
+  };
+  const skipped = await runScenario(plain, settles);
+  expect(skipped.status).toBe("not-covered");
+  expect(skipped.reason).toBe(
+    "the adapter does not validate a tool call before executing it",
+  );
+  expect(called).toBe(false);
+});

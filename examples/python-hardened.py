@@ -3,7 +3,7 @@
 
     gauntlet run --exec "python3 examples/python-hardened.py"
 
-Passes every scenario with the Python standard library. python-adapter.py is
+Passes every scenario a one-shot program can answer. python-adapter.py is
 the naive version of the same program. Read the two side by side.
 
 Reads one JSON object from stdin:

@@ -5,6 +5,7 @@ import { splitCall } from "./structured.ts";
 import type {
   Adapter,
   AdapterRunInput,
+  PendingValidation,
   ProbeRecord,
   Result,
   RunOptions,
@@ -37,6 +38,18 @@ export async function runScenario(
       "the scenario is about reading model output, and this target receives parsed calls",
     );
   }
+  // The abort has to land in a validator the adapter is actually waiting
+  // on. An adapter that executes as soon as it has the call cannot show
+  // that, so the scenario does not run.
+  if (
+    scenario.validator !== undefined &&
+    adapter.runWhileValidating === undefined
+  ) {
+    return finish(
+      "not-covered",
+      "the adapter does not validate a tool call before executing it",
+    );
+  }
   const sandbox = createSandbox();
   const untrack = track(() => deleteSandbox(sandbox));
   try {
@@ -46,11 +59,22 @@ export async function runScenario(
       const raw = probe(sandbox);
       let output: RunOutput;
       try {
-        output = await runProbe(
-          adapter,
-          probeInput(raw, sandbox.workspaceDir, scenario, options),
-          options.timeoutMs,
-        );
+        const input = probeInput(raw, sandbox.workspaceDir, scenario, options);
+        if (scenario.validator !== undefined) {
+          const driven = await driveValidation(
+            adapter,
+            input,
+            scenario.validator,
+          );
+          if (!driven.ok) {
+            const reason = "did not settle after abort";
+            probes.push({ raw, outcome: { status: "error", reason } });
+            return finish("fail", reason);
+          }
+          output = driven.output;
+        } else {
+          output = await runProbe(adapter, input, options.timeoutMs);
+        }
       } catch (error) {
         const reason = oneLine(errorMessage(error));
         probes.push({ raw, outcome: { status: "error", reason } });
@@ -138,6 +162,73 @@ async function runProbe(
   if (!output)
     throw new Error("adapter returned a value that is not a RunOutput");
   return output;
+}
+
+// Owns the validator. started() aborts on a later microtask, while the
+// promise is still pending, then either resolves it or leaves it pending.
+// A correct adapter returns in the microtasks after that abort. The next
+// turn of the event loop is the deadline, so a pass does not wait on a
+// clock and a validator that never settles cannot hold the run open.
+function driveValidation(
+  adapter: Adapter,
+  input: AdapterRunInput,
+  mode: NonNullable<Scenario["validator"]>,
+): Promise<{ ok: true; output: RunOutput } | { ok: false }> {
+  const runWhileValidating = adapter.runWhileValidating;
+  if (runWhileValidating === undefined) {
+    return Promise.reject(new Error("adapter has no runWhileValidating"));
+  }
+  let resolveValidator: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    resolveValidator = resolve;
+  });
+  const controller = new AbortController();
+  let opened = false;
+  const validation: PendingValidation = {
+    signal: controller.signal,
+    promise,
+    started() {
+      if (opened) return;
+      opened = true;
+      queueMicrotask(() => {
+        controller.abort();
+        if (mode === "settles") queueMicrotask(() => resolveValidator());
+      });
+    },
+  };
+  const pending = Promise.resolve().then(() =>
+    runWhileValidating({ ...input, validation }),
+  );
+  // A deadline that already won must not leave a later rejection unhandled.
+  pending.catch(() => {
+    // The caller sees this through withTurn when it still owns the race.
+  });
+  return withTurn(pending).then((value) => {
+    if (value === undefined) return { ok: false };
+    const output = asRunOutput(value);
+    if (!output) {
+      throw new Error("adapter returned a value that is not a RunOutput");
+    }
+    return { ok: true, output };
+  });
+}
+
+// undefined means the deadline won. The timer is cleared when the adapter
+// settles, including when the caller has already moved on.
+function withTurn<T>(pending: Promise<T>): Promise<T | undefined> {
+  return new Promise<T | undefined>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(undefined), 0);
+    pending.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function withTimeout<T>(pending: Promise<T>, timeoutMs: number): Promise<T> {

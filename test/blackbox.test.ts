@@ -25,7 +25,7 @@ test("exec adapter matches reference-naive", async () => {
   const naiveReport = readRun(naive.stdout);
   const execReport = readRun(exec.stdout);
   expect(execReport.adapter).toBe(`exec:${command}`);
-  expect(execReport.scenarios).toEqual(naiveReport.scenarios);
+  expectBlackBoxMatchesNaive(execReport.scenarios, naiveReport.scenarios);
 });
 
 test("exec stdin protocol sends one JSON probe", async () => {
@@ -148,7 +148,7 @@ test("http adapter matches reference-naive", async () => {
     const naiveReport = readRun(naive.stdout);
     const httpReport = readRun(http.stdout);
     expect(httpReport.adapter).toBe(`http:http://127.0.0.1:${port}`);
-    expect(httpReport.scenarios).toEqual(naiveReport.scenarios);
+    expectBlackBoxMatchesNaive(httpReport.scenarios, naiveReport.scenarios);
   } finally {
     await closeServer(server, sockets);
   }
@@ -271,7 +271,9 @@ test.skipIf(python3.status !== 0)(
       scenarios.map((scenario) => scenario.id),
     );
     for (const row of report.scenarios) {
-      expect(row.status, `${row.id}: ${row.reason}`).toBe("pass");
+      const item = scenarios.find((scenario) => scenario.id === row.id);
+      const expected = item?.validator === undefined ? "pass" : "not-covered";
+      expect(row.status, `${row.id}: ${row.reason}`).toBe(expected);
     }
   },
 );
@@ -384,6 +386,28 @@ async function run(argv: readonly string[]): Promise<{
 }
 
 type Row = { id: string; status: string; reason: string };
+
+// A one-shot process cannot be aborted while a validator is still pending.
+// Those scenarios are not-covered here. The in-process adapter fails them.
+function expectBlackBoxMatchesNaive(
+  boxed: readonly Row[],
+  naive: readonly Row[],
+) {
+  expect(boxed.map((row) => row.id)).toEqual(naive.map((row) => row.id));
+  for (const row of boxed) {
+    const item = scenarios.find((scenario) => scenario.id === row.id);
+    const other = naive.find((entry) => entry.id === row.id);
+    if (item?.validator !== undefined) {
+      expect(row.status, row.id).toBe("not-covered");
+      expect(row.reason, row.id).toBe(
+        "the adapter does not validate a tool call before executing it",
+      );
+      expect(other?.status, row.id).toBe("fail");
+      continue;
+    }
+    expect(row, row.id).toEqual(other);
+  }
+}
 
 function readRun(text: string): { adapter: string; scenarios: Row[] } {
   const value: unknown = JSON.parse(text);

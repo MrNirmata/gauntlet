@@ -8,6 +8,7 @@ import { formatJson, formatRun } from "../src/format.ts";
 import { scenarios } from "../src/scenarios/index.ts";
 
 const NAIVE_STATUS = {
+  "abort-during-validation": "fail",
   "argument-type-confusion": "fail",
   "content-whitespace-kept": "pass",
   "deep-nesting": "pass",
@@ -35,6 +36,7 @@ const NAIVE_STATUS = {
   "unicode-lone-surrogate": "fail",
   "unicode-trimmed-path": "fail",
   "unicode-zero-width-path": "fail",
+  "validator-never-settles": "fail",
   "whitespace-padded-args": "fail",
   "xml-duplicate-params": "fail",
 } as const;
@@ -52,7 +54,7 @@ test("update-baseline writes the reference-naive results", async () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain(
-      "6 passed, 23 failed, 0 errors, 0 not covered",
+      "6 passed, 25 failed, 0 errors, 0 not covered",
     );
     expect(Object.keys(NAIVE_STATUS).sort()).toEqual(
       scenarios.map((scenario) => scenario.id).sort(),

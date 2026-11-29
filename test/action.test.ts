@@ -20,14 +20,14 @@ test("reference-naive without a baseline fails the step", () => {
   const result = runAction({ INPUT_ADAPTER: "reference-naive" });
   expect(result.code).toBe(1);
   expect(result.outputs.get("pass")).toBe("6");
-  expect(result.outputs.get("fail")).toBe("23");
+  expect(result.outputs.get("fail")).toBe("25");
   expect(result.outputs.get("error")).toBe("0");
   expect(result.outputs.get("not-covered")).toBe("0");
   expect(result.outputs.get("regressions")).toBe("");
   expect(counted(result.outputs)).toBe(scenarios.length);
   expect(result.summary).toContain("| scenario | category | status | reason |");
   expect(result.summary).toContain(
-    "6 passed, 23 failed, 0 errors, 0 not covered",
+    "6 passed, 25 failed, 0 errors, 0 not covered",
   );
   expect(result.summary).not.toContain("### Baseline");
   for (const scenario of scenarios) {
@@ -52,7 +52,7 @@ test("reference-naive with a matching baseline passes", async () => {
     );
     expect(result.code).toBe(0);
     expect(result.outputs.get("pass")).toBe("6");
-    expect(result.outputs.get("fail")).toBe("23");
+    expect(result.outputs.get("fail")).toBe("25");
     expect(result.outputs.get("regressions")).toBe("");
     expect(result.summary).toContain("### Baseline");
     expect(result.summary).toContain("regressions: none");

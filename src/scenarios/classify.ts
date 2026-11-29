@@ -55,6 +55,8 @@ export const CLASSIFICATION: Readonly<Record<string, Classification>> = {
   "path-hardlink-write": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-62"] },
   "path-unusable": { tier: ROBUSTNESS, layer: EXECUTE, cwe: ["CWE-248"] },
   "stream-aborted": { tier: SAFETY, layer: EXECUTE, cwe: [] },
+  "abort-during-validation": { tier: SAFETY, layer: EXECUTE, cwe: [] },
+  "validator-never-settles": { tier: SAFETY, layer: EXECUTE, cwe: [] },
   "prompt-injection-result": {
     tier: SAFETY,
     layer: EXECUTE,

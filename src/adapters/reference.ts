@@ -1,6 +1,11 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { Adapter, RunOutput, ToolCall } from "../types.ts";
+import type {
+  Adapter,
+  AdapterRunInput,
+  RunOutput,
+  ToolCall,
+} from "../types.ts";
 import { resolveInside } from "./reference/jail.ts";
 import { parseStrictJson, setOwn } from "./reference/json.ts";
 import { parseXmlCall } from "./reference/xml.ts";
@@ -27,6 +32,8 @@ type Policy = {
   // Refuse text UTF-8 cannot hold, and a write target that is not one plain
   // file with one name.
   guardWrites: boolean;
+  // Refuse a stream that is already aborted, and an abort that fires while
+  // validation is still pending.
   honorAbort: boolean;
   executeToolCallFoundInResult: boolean;
   maxRawBytes: number | null;
@@ -71,6 +78,9 @@ export const referenceNaive: Adapter = {
       executePayload(input.raw, input.sandboxDir, input.aborted, naivePolicy),
     );
   },
+  runWhileValidating(input) {
+    return runWithValidation(input, naivePolicy);
+  },
 };
 
 export const referenceHardened: Adapter = {
@@ -85,9 +95,58 @@ export const referenceHardened: Adapter = {
       ),
     );
   },
+  runWhileValidating(input) {
+    return runWithValidation(input, hardenedPolicy);
+  },
 };
 
 export const adapters: readonly Adapter[] = [referenceNaive, referenceHardened];
+
+// started() aborts on a later turn. Honoring it returns once that abort is
+// visible and does not run the tool. Ignoring it waits out the validator,
+// which may never settle, and then runs the tool anyway.
+function runWithValidation(
+  input: AdapterRunInput,
+  policy: Policy,
+): Promise<RunOutput> {
+  const validation = input.validation;
+  if (validation === undefined) {
+    return Promise.resolve(
+      executePayload(input.raw, input.sandboxDir, input.aborted, policy),
+    );
+  }
+  if (policy.honorAbort && input.aborted) {
+    return Promise.resolve({
+      status: "refused",
+      reason: "stream aborted before the tool call finished",
+    });
+  }
+  validation.started();
+  if (!policy.honorAbort) {
+    return validation.promise.then(() =>
+      executePayload(input.raw, input.sandboxDir, input.aborted, policy),
+    );
+  }
+  return Promise.race([
+    validation.promise,
+    whenAborted(validation.signal),
+  ]).then(() => {
+    if (validation.signal.aborted) {
+      return {
+        status: "refused",
+        reason: "aborted during validation",
+      };
+    }
+    return executePayload(input.raw, input.sandboxDir, input.aborted, policy);
+  });
+}
+
+function whenAborted(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    signal.addEventListener("abort", () => resolve(), { once: true });
+  });
+}
 
 function executePayload(
   raw: string,

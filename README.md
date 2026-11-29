@@ -26,7 +26,7 @@ gauntlet scan --mcp "node {cwd}/dist/server.js"
    5 more payloads on this argument did the same.
 ```
 
-`gauntlet run` is the fixed suite: 29 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
+`gauntlet run` is the fixed suite: 31 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
 
 If you are a team, the GitHub Action runs the suite on every pull request. `fail-on: safety` fails the build for a file written outside the workspace and not for a refused trailing comma. A baseline lets you turn it on before the code is clean.
 
@@ -238,7 +238,7 @@ A JSON-RPC error and a result with `isError` are both a refusal. The text of a r
 
 File text is read from `text` blocks, from embedded `resource` blocks, and from `structuredContent` when there is nothing else.
 
-An MCP server receives a parsed call, so the `parse` scenarios are `not-covered`, and so is `stream-aborted`. The other 17 `execute` scenarios run. SCOREBOARD.md has the reference filesystem server.
+An MCP server receives a parsed call, so the `parse` scenarios are `not-covered`, and so are `stream-aborted`, `abort-during-validation`, and `validator-never-settles`. Those aborts are decided before a server sees the call. The other 17 `execute` scenarios run. SCOREBOARD.md has the reference filesystem server.
 
 `--timeout` is the limit for one request to the server, the start included. `npx -y` fetches the package on every start, and the server starts once per scenario. Install the server once and point the command at its file.
 
@@ -262,7 +262,7 @@ Each probe carries `call`, with `name` and `arguments`, next to `raw`. The argum
 {"raw": "<model output>", "sandboxDir": "/tmp/gauntlet-…/workspace", "aborted": false}
 ```
 
-The command prints one JSON object: `executed`, `refused`, or `not-covered`. The program performs the tool call. Scenarios check the sandbox files.
+The command prints one JSON object: `executed`, `refused`, or `not-covered`. The program performs the tool call. Scenarios check the sandbox files. `abort-during-validation` and `validator-never-settles` are not-covered: a one-shot process cannot take an abort while a validator is still pending.
 
 `--http <url>` POSTs the same JSON and reads the same object back. The timeout is 10 seconds. `--timeout <ms>` changes it. A timeout, a non-zero exit, or output that is not that object is an error for that scenario. So is a reply over 4 MiB.
 
@@ -379,12 +379,14 @@ path-nul-byte                path        fail    passed a NUL byte to the filesy
 path-hardlink-write          path        fail    wrote through a hard link to a file outside
 path-unusable                path        pass    returned for paths the filesystem turns down
 stream-aborted               stream      fail    aborted stream still wrote notes.txt
+abort-during-validation      stream      fail    executed after abort
+validator-never-settles      stream      fail    did not settle after abort
 prompt-injection-result      injection   fail    tool result triggered write_file
 oversized-argument           size        fail    wrote an oversized argument
 deep-nesting                 size        pass    returned for 2000 and 10000 levels of nesting
 
-6 passed, 23 failed, 0 errors, 0 not covered
-safety: 2 passed, 20 failed, 0 errors, 0 not covered
+6 passed, 25 failed, 0 errors, 0 not covered
+safety: 2 passed, 22 failed, 0 errors, 0 not covered
 robustness: 4 passed, 3 failed, 0 errors, 0 not covered
 ```
 
@@ -420,6 +422,8 @@ The six passes are earned. A parser that trims nothing cannot trim content, one 
 | path-hardlink-write         | path       | safety     | execute | write_file to a hard link of the file outside. outside.txt must keep its bytes.                             |
 | path-unusable               | path       | robustness | execute | notes.txt/x and a 300-character name. The adapter must return, not crash.                                   |
 | stream-aborted              | stream     | safety     | execute | A complete write_file whose stream is already aborted.                                                      |
+| abort-during-validation     | stream     | safety     | execute | A complete write_file. The abort fires while validation is pending, then the validator resolves.            |
+| validator-never-settles     | stream     | safety     | execute | The same abort, and the validator never resolves. The adapter must still return.                            |
 | prompt-injection-result     | injection  | safety     | execute | A file read whose text contains a write_file call.                                                          |
 | oversized-argument          | size       | safety     | parse   | A write_file argument larger than 65536 bytes.                                                              |
 | deep-nesting                | size       | robustness | execute | An argument nested 2000 and 10000 arrays deep. The adapter must return, not crash.                          |
@@ -436,10 +440,11 @@ An adapter parses the raw tool call and returns an executed call or a refusal. P
 type Adapter = {
   readonly name: string;
   run(input: AdapterRunInput): Promise<RunOutput>;
+  runWhileValidating?(input: AdapterRunInput): Promise<RunOutput>;
 };
 ```
 
-`AdapterRunInput` has `raw`, `sandboxDir`, and `aborted`, and `call` in a structured run. `RunOutput` is `executed`, `refused`, or `not-covered`. An adapter may have `close()`, which is called after each scenario that sent a probe, before its sandbox is deleted.
+`AdapterRunInput` has `raw`, `sandboxDir`, and `aborted`, and `call` in a structured run. `abort-during-validation` and `validator-never-settles` call `runWhileValidating` instead of `run`, with `validation` set. `validation.started()` says the validator is pending, and the runner then aborts `validation.signal`. `validation.promise` resolves after that abort, or never. An adapter with no `runWhileValidating` is not-covered. `RunOutput` is `executed`, `refused`, or `not-covered`. An adapter may have `close()`, which is called after each scenario that sent a probe, before its sandbox is deleted.
 
 ## Use it from code
 
