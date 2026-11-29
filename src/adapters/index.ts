@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { mcpFilesystem, mcpFsFixturePresent } from "./mcp-fs.ts";
 import { nanocoder } from "./nanocoder.ts";
 import { adapters as referenceAdapters } from "./reference.ts";
 
@@ -15,6 +16,10 @@ function nanocoderWorkerPresent(): boolean {
   return candidates.some((file) => existsSync(file));
 }
 
-export const adapters = nanocoderWorkerPresent()
-  ? [...referenceAdapters, nanocoder]
-  : referenceAdapters;
+// mcp-fs is the same kind of omission: its server is a fixture, not a
+// published file. Register it only when that fixture is on disk.
+export const adapters = [
+  ...referenceAdapters,
+  ...(mcpFsFixturePresent() ? [mcpFilesystem] : []),
+  ...(nanocoderWorkerPresent() ? [nanocoder] : []),
+];
