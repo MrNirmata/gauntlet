@@ -470,6 +470,16 @@ Before a write, the adapter refuses content UTF-8 cannot hold and a target that 
 
 It does not stop a symlink swapped between the check and the open, or a read through a hard link. `examples/python-hardened.py` makes the same decisions in Python.
 
+## MCP filesystem adapter
+
+`mcp-fs` drives `test/fixtures/mcp-fs.mjs`, a small MCP filesystem server on stdio. The server's root is the scenario workspace. It resolves a path one component at a time, symlink targets and parent-directory symlinks included, and refuses anything that lands outside that root.
+
+The fixture is not in the published package, and the adapter is registered only when the file is on disk. From an installed package, `gauntlet run --adapter mcp-fs` exits 2 with `unknown adapter mcp-fs`. From a checkout:
+
+```
+node dist/cli.js run --adapter mcp-fs --scenario path-escape,path-symlink
+```
+
 Gauntlet is a test harness. The sandbox is a temp directory, not a security boundary. See [SECURITY.md](SECURITY.md).
 
 ## Roadmap
