@@ -26,6 +26,7 @@ export type {
   Check,
   Classification,
   Layer,
+  PendingValidation,
   ProbeRecord,
   Result,
   RunOptions,

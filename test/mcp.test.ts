@@ -49,7 +49,10 @@ function mcp(
 }
 
 const executeIds = scenarios
-  .filter((item) => item.layer === "execute" && !item.aborted)
+  .filter(
+    (item) =>
+      item.layer === "execute" && !item.aborted && item.validator === undefined,
+  )
   .map((item) => item.id);
 
 test("every scenario is classified, and nothing else is", () => {
@@ -591,7 +594,10 @@ test("--structured gives a black-box adapter the call as it was written", async 
   expect(structured.code).toBe(0);
   for (const row of structured.rows) {
     const item = scenarios.find((scenario) => scenario.id === row.id);
-    const expected = item?.layer === "execute" ? "pass" : "not-covered";
+    const expected =
+      item?.layer === "execute" && item.validator === undefined
+        ? "pass"
+        : "not-covered";
     expect(row.status, `${row.id}: ${row.reason}`).toBe(expected);
   }
   const raw = await run([

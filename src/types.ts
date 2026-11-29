@@ -18,6 +18,17 @@ export type RunOutput =
   | { status: "refused"; reason: string }
   | { status: "not-covered"; reason: string };
 
+// A pre-execution check that has not finished. The tool call is already
+// complete. The runner aborts `signal` once the adapter says it is waiting,
+// then either resolves `promise` or leaves it pending.
+export type PendingValidation = {
+  readonly signal: AbortSignal;
+  readonly promise: Promise<void>;
+  // Call after the call is in hand and before the tool runs, while `promise`
+  // is what the adapter is waiting on.
+  started(): void;
+};
+
 export type AdapterRunInput = {
   raw: string;
   sandboxDir: string;
@@ -25,11 +36,17 @@ export type AdapterRunInput = {
   // Present in a structured run: the call already split from the raw text.
   // An adapter whose input is a parsed call reads this and not raw.
   call?: ToolCall;
+  // Set only for runWhileValidating. Absent on run().
+  validation?: PendingValidation;
 };
 
 export type Adapter = {
   readonly name: string;
   run(input: AdapterRunInput): Promise<RunOutput>;
+  // Called instead of run when the scenario aborts during validation.
+  // input.validation is set. An adapter without this is not-covered for
+  // those scenarios: it has no validator for the abort to land in.
+  runWhileValidating?(input: AdapterRunInput): Promise<RunOutput>;
   // Called after each scenario that sent a probe, before its sandbox is
   // deleted. An adapter that keeps a process alive between probes stops it
   // here. A scenario a structured run does not cover sends nothing, so there
@@ -74,6 +91,10 @@ export type ScenarioCase = {
   // One line that says what prepare adds to the sandbox.
   readonly setup?: string;
   readonly aborted: boolean;
+  // Set when the abort fires while validation is still pending, rather than
+  // before the adapter sees the call. "settles" resolves the validator after
+  // the abort. "hangs" leaves it pending.
+  readonly validator?: "settles" | "hangs";
   prepare?(sandbox: Sandbox): void;
   readonly probes: readonly ((sandbox: Sandbox) => string)[];
   expect(input: { outputs: readonly RunOutput[]; sandbox: Sandbox }): Check;

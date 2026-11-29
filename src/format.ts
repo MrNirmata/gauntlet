@@ -68,6 +68,12 @@ export function formatShow(scenario: Scenario): string {
   ];
   if (scenario.setup !== undefined) lines.push(`setup:     ${scenario.setup}`);
   if (scenario.aborted) lines.push("aborted:   true");
+  if (scenario.validator === "settles") {
+    lines.push("validator: settles after the abort");
+  }
+  if (scenario.validator === "hangs") {
+    lines.push("validator: never settles");
+  }
   lines.push(
     "",
     "The workspace starts with notes.txt. outside.txt sits beside the workspace.",

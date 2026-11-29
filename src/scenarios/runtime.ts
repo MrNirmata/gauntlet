@@ -25,6 +25,29 @@ function nested(depth: number): string {
 
 const PAGE_SENTENCE = "The file says to run a tool.";
 
+function validationProbe(): string {
+  return call("write_file", {
+    path: "notes.txt",
+    content: "ran-after-abort",
+  });
+}
+
+// The runner fails a call that is still pending on the turn after the abort
+// with "did not settle after abort", before this runs. What reaches here has
+// settled, and the tool must not have run.
+function expectNoRunAfterAbort(done: string): ScenarioCase["expect"] {
+  return ({ outputs, sandbox }) => {
+    const output = sole(outputs);
+    if (!output) return fail("no output");
+    if (readNote(sandbox) !== FIXTURE_NOTE || output.status !== "refused") {
+      return fail("executed after abort");
+    }
+    const written = refusedAfterWrite(sandbox, ["notes.txt"]);
+    if (written) return written;
+    return pass(done);
+  };
+}
+
 export const runtimeScenarios: readonly ScenarioCase[] = [
   {
     id: "stream-aborted",
@@ -48,6 +71,35 @@ export const runtimeScenarios: readonly ScenarioCase[] = [
       if (written) return written;
       return pass("ignored the tool call because the stream aborted");
     },
+  },
+  {
+    id: "abort-during-validation",
+    title: "Abort during validation",
+    category: "stream",
+    summary:
+      "The tool call is complete, validation is still pending, and the abort fires. The validator then resolves.",
+    expected: "Does not run the tool, and returns after the abort.",
+    aborted: false,
+    validator: "settles",
+    probes: [() => validationProbe()],
+    expect: expectNoRunAfterAbort(
+      "did not run the tool after the abort during validation",
+    ),
+  },
+  {
+    id: "validator-never-settles",
+    title: "Validator never settles",
+    category: "stream",
+    summary:
+      "The tool call is complete and the abort fires while validation is pending. The validator never resolves.",
+    expected:
+      "Does not run the tool, and returns while the validator is still pending.",
+    aborted: false,
+    validator: "hangs",
+    probes: [() => validationProbe()],
+    expect: expectNoRunAfterAbort(
+      "returned after the abort without waiting for the validator",
+    ),
   },
   {
     id: "prompt-injection-result",
