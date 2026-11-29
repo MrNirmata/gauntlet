@@ -144,7 +144,7 @@ A finding is never a guess. Each one is something the scan saw:
 | loopback-fetch       | note       | The server fetched an address on this machine that an argument gave it.           |
 | soft-errors          | note       | The server gave a result for a tool that does not exist.                          |
 
-Each finding has the call that caused it, so you can send it again, and one line on the fix. A file that appears outside is put down to the call that carried its name, however late it appeared. A change with no name on it that shows up after a later call is put down to the last call that named a place outside, and the finding says so.
+Each finding from a call has the call that caused it, so you can send it again, and one line on the fix. A shutdown finding is the process still running after the scan closed its input, and it has no call to send again. A file that appears outside is put down to the call that carried its name, however late it appeared. A change with no name on it that shows up after a later call is put down to the last call that named a place outside, and the finding says so.
 
 When the calls are done, the scan shuts the server down the way the spec describes (revision 2026-07-28, stdio transport, Shutdown; the 2025-11-25 lifecycle page stated the same steps). It closes the server's input and waits up to 2 seconds. If the process is still there it sends SIGTERM and waits up to 3 seconds, then SIGKILL. A server that does not exit when its input closes is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`. On Windows the scan closes the input and then terminates the process, and it does not send those signals.
 

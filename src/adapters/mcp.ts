@@ -622,7 +622,9 @@ async function startSession(
   let shutdownDone: Promise<McpShutdown> | undefined;
 
   const release = (): void => {
-    untrack();
+    // A group that is still alive has to stay tracked. The process exit
+    // cleanup is what kills it if SIGKILL has not landed yet.
+    if (!alive()) untrack();
     stdin.destroy();
     stdout.destroy();
     errors.destroy();
