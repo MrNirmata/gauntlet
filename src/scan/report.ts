@@ -87,6 +87,7 @@ export function formatScan(report: ScanReport): string {
     lines.push(
       `${planned.length} of ${report.tools.length} tools would be called. No tool was called.`,
       ...heldLines(report),
+      ...descendantNote(report),
     );
     return `${lines.join("\n")}\n`;
   }
@@ -166,12 +167,15 @@ export function formatScan(report: ScanReport): string {
       `A call left something that could not be removed. It is in ${clean(report.leftover)}.`,
     );
   }
-  if (report.shutdownDescendants === "not-covered") {
-    lines.push(
-      "Descendants of the server were not checked on this platform, so that part is not covered.",
-    );
-  }
+  lines.push(...descendantNote(report));
   return `${lines.join("\n")}\n`;
+}
+
+function descendantNote(report: ScanReport): string[] {
+  if (report.shutdownDescendants !== "not-covered") return [];
+  return [
+    "Descendants of the server were not checked on this platform, so that part is not covered.",
+  ];
 }
 
 // How many tools were left alone for what they might do, and the flag that

@@ -60,6 +60,10 @@ export type McpShutdown = {
   // Processes the direct child had started that were still running after
   // it exited. Not covered where the process tree cannot be read.
   readonly descendants: ShutdownDescendants;
+  // True when the direct child itself had already exited before SIGKILL.
+  // A descendant can keep the group alive after that, which is not the
+  // direct child ignoring SIGTERM.
+  readonly directExited: boolean;
 };
 
 export type ShutdownWaits = {
@@ -718,6 +722,7 @@ async function startSession(
       elapsedMs: 0,
       signaled: process.platform !== "win32",
       descendants: descendantsOf(snap, []),
+      directExited: true,
     };
   };
   // The scan's shutdown. Close stdin, wait, then SIGTERM, then SIGKILL.
@@ -741,6 +746,7 @@ async function startSession(
     const posix = process.platform !== "win32";
     let stage: ShutdownStage = "eof";
     let signaled = posix;
+    let directExited = false;
     let survived: readonly TrackedProcess[] = [];
     try {
       try {
@@ -768,6 +774,7 @@ async function startSession(
         // untilGone watches, and SIGKILL below still goes to the group.
         signalProcess(child, "SIGTERM");
         stage = (await untilGone(termMs)) ? "term" : "kill";
+        directExited = !directAlive();
       }
     } finally {
       survived = await reapDescendants(snapshot, orphanMs);
@@ -779,6 +786,7 @@ async function startSession(
       elapsedMs: Date.now() - started,
       signaled,
       descendants: descendantsOf(snapshot, survived),
+      directExited,
     };
   };
   // Descendants that outlive the direct child, then whatever of the group
@@ -998,13 +1006,88 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", () => "'\\''")}'`;
 }
 
-function launchLine(line: string): string {
-  // A compound command (`sleep 1; node server`) has to stay in the shell.
-  // exec would replace the shell with the first program and drop the rest.
-  if (!isSimpleCommand(line)) return line;
+// The command the shell should run. On Windows the shell is cmd.exe, which
+// cannot parse the POSIX wrapper, and the descendant check does not run
+// there. A compound command stays as written: exec would keep only the
+// first program. A simple command replaces the shell, with any leading
+// assignments left in front of exec (`NODE_ENV=production exec node ...`).
+export function launchLine(
+  line: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform === "win32" || !isSimpleCommand(line)) return line;
+  const rewritten = execCommand(line);
+  if (rewritten === undefined) return line;
   const quoted = shellQuote(line);
-  const execLine = shellQuote(`exec ${line}`);
-  return `case ${quoted} in exit|exit\\ *) eval ${quoted};; *) eval ${execLine};; esac`;
+  return `case ${quoted} in exit|exit\\ *) eval ${quoted};; *) eval ${shellQuote(rewritten)};; esac`;
+}
+
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+
+// undefined when the command word is the exit builtin. exec would search
+// for a program of that name.
+function execCommand(line: string): string | undefined {
+  const words = splitWords(line);
+  let index = 0;
+  while (index < words.length && ASSIGNMENT.test(words[index] ?? "")) {
+    index += 1;
+  }
+  const command = words[index];
+  if (command === undefined || command === "exit") return undefined;
+  const prefix = words.slice(0, index).join(" ");
+  const rest = words.slice(index).join(" ");
+  return prefix.length > 0 ? `${prefix} exec ${rest}` : `exec ${rest}`;
+}
+
+function splitWords(line: string): string[] {
+  const words: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote === "'") {
+      current += char ?? "";
+      if (char === "'") quote = undefined;
+      continue;
+    }
+    if (quote === '"') {
+      current += char ?? "";
+      if (char === "\\") {
+        const next = line[index + 1];
+        if (next !== undefined) {
+          current += next;
+          index += 1;
+        }
+        continue;
+      }
+      if (char === '"') quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === "\\") {
+      current += char;
+      const next = line[index + 1];
+      if (next !== undefined) {
+        current += next;
+        index += 1;
+      }
+      continue;
+    }
+    if (char === " " || char === "\t") {
+      if (current.length > 0) {
+        words.push(current);
+        current = "";
+      }
+      continue;
+    }
+    current += char ?? "";
+  }
+  if (current.length > 0) words.push(current);
+  return words;
 }
 
 // True when the shell would run one program. Operators inside quotes are

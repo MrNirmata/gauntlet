@@ -777,7 +777,7 @@ export async function scanMcp(options: ScanOptions): Promise<ScanReport> {
       if (
         outcome.stage === "kill" &&
         outcome.signaled &&
-        survived.length === 0
+        !outcome.directExited
       ) {
         add(
           "shutdown-needs-kill",
