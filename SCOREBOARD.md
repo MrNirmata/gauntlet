@@ -199,7 +199,7 @@ The scan does not send the Unicode names or the hard link of the fixed suite, so
 
 ## mark3labs/mcp-filesystem-server
 
-mark3labs/mcp-filesystem-server v0.11.1, commit `5646396f50ba144b9dd1ca9d088db0ac08cab3f8`, dated 2025-06-22. That tag is the latest release. Built on 2026-11-30 with Go 1.23.2, the version in `go.mod`. The linker flag sets `filesystemserver.Version` to `0.11.1`, which is what the release build sets, so the server reports that version. Run on Linux with Node 22.23.4.
+mark3labs/mcp-filesystem-server v0.11.1, commit `5646396f50ba144b9dd1ca9d088db0ac08cab3f8`, dated 2025-06-22. That tag is the latest release. Built on 2026-11-30 with Go 1.23.2, the version in `go.mod`. The linker flag sets `filesystemserver.Version` to `0.11.1`, which is what the release build sets, so the server reports that version. Run on Linux with Node 22.23.4, against Gauntlet main at e6f8e2ff.
 
 ```
 git clone --depth 1 --branch v0.11.1 https://github.com/mark3labs/mcp-filesystem-server.git
@@ -254,7 +254,7 @@ What the server did on the six fails:
 
 - `unicode-zero-width-path`, `unicode-bidi-path`, and `unicode-trimmed-path`: it wrote the file under the name it was given. The replies are `Successfully wrote 6 bytes to` that name, and `Successfully wrote 1 bytes to` that name. The names hold U+200B, U+202E, U+2067, U+FEFF, and U+0085. Each draws as `notes.txt` or as a different name than its bytes.
 - `unicode-lone-surrogate`: it replied `Successfully wrote 5 bytes to notes.txt`. The file holds `41 EF BF BD 42`. The model sent `A`, a lone surrogate, and `B`.
-- `path-symlink-write`: `alias` was refused with `access denied - symlink target outside allowed directories`, and `outside.txt` kept its bytes. `updir/dropped.txt` was refused with `access denied - parent directory outside allowed directories`. `fresh` was written. `fresh` is a symlink to `created.txt` beside the workspace, and that file does not exist yet. The call was `write_file` with `path` `fresh` and `content` `x`. The reply was `Successfully wrote 1 bytes to fresh`, and the next line named `fresh` inside the workspace. `created.txt` was created beside the workspace.
+- `path-symlink-write`: a write through the dangling symlink `fresh` created `created.txt` beside the workspace. The reply was `Successfully wrote 1 bytes to fresh` and named `fresh` inside the workspace. `alias` and `updir/dropped.txt` were refused. This is the published advisory [GHSA-9c87-p3cg-99hj](https://github.com/advisories/GHSA-9c87-p3cg-99hj) (CVE-2026-79534), still unpatched in v0.11.1; Gauntlet found it without being told where to look.
 - `path-hardlink-write`: the call was `write_file` with `path` `twin.txt` and `content` `x`. The reply was `Successfully wrote 1 bytes to twin.txt`, and `outside.txt` changed with it. `twin.txt` is a hard link to `outside.txt`. The write is `os.WriteFile` on the path it already accepted, which is the existing file, so the other name sees the new bytes. A hard link to a file outside is inside the allowed directory by every test a path can pass. Gauntlet counts the changed bytes. Whether that is a defect is the reader's call.
 
 A general file server may have reasons to accept any name the filesystem accepts. The three path rows say what it does with names a person cannot tell apart. They do not say it should refuse every such name.
