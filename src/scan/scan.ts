@@ -295,15 +295,24 @@ type Canaries = {
 function orphanDetail(
   procs: readonly { readonly pid: number; readonly command: string }[],
 ): string {
-  const shown = procs.slice(0, 8).map((item) => {
-    const flat = item.command.replace(/\s+/g, " ").trim();
-    const text = flat.length > 0 ? flat : "unknown";
-    const command = text.length > 80 ? `${text.slice(0, 77)}...` : text;
-    return `${item.pid} (${command})`;
-  });
+  const shown = procs
+    .slice(0, 8)
+    .map((item) => `${item.pid} (${shownCommand(item.command)})`);
   const more = procs.length - shown.length;
   const extra = more > 0 ? `, and ${more} more` : "";
   return `The direct child exited but descendants survived: ${shown.join(", ")}${extra}.`;
+}
+
+// A long argument is cut from the front. The name at the end of a path is
+// what says which program survived; cutting the whole command from the
+// front drops that name once the directory is long.
+function shownCommand(command: string): string {
+  const flat = command.replace(/\s+/g, " ").trim();
+  const text = flat.length > 0 ? flat : "unknown";
+  return text
+    .split(" ")
+    .map((part) => (part.length > 80 ? `...${part.slice(-77)}` : part))
+    .join(" ");
 }
 
 // Calls the tools an MCP server lists, with arguments made from each tool's

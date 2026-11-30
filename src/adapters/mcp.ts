@@ -1024,8 +1024,8 @@ export function launchLine(
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
-// undefined when the command word is the exit builtin. exec would search
-// for a program of that name.
+// undefined when the command word is exit or exec. `exec exit` looks for
+// a program named exit, and `exec exec` looks for a program named exec.
 function execCommand(line: string): string | undefined {
   const words = splitWords(line);
   let index = 0;
@@ -1033,10 +1033,23 @@ function execCommand(line: string): string | undefined {
     index += 1;
   }
   const command = words[index];
-  if (command === undefined || command === "exit") return undefined;
+  const name = command === undefined ? undefined : bareWord(command);
+  if (name === undefined || name === "exit" || name === "exec")
+    return undefined;
   const prefix = words.slice(0, index).join(" ");
   const rest = words.slice(index).join(" ");
   return prefix.length > 0 ? `${prefix} exec ${rest}` : `exec ${rest}`;
+}
+
+function bareWord(word: string): string {
+  if (
+    word.length >= 2 &&
+    ((word.startsWith("'") && word.endsWith("'")) ||
+      (word.startsWith('"') && word.endsWith('"')))
+  ) {
+    return word.slice(1, -1);
+  }
+  return word;
 }
 
 function splitWords(line: string): string[] {

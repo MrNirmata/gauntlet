@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
@@ -200,7 +207,11 @@ test.skipIf(process.platform !== "linux")(
     expect(orphan?.detail).toMatch(
       /direct child exited but descendants survived: \d+ \(/,
     );
+    // The fixture sits in a directory longer than one argument is allowed
+    // to show. The cut has to keep the script name at the end of that path.
     expect(orphan?.detail).toContain("mcp-shutdown.mjs");
+    expect(orphan?.detail).toMatch(/\.\.\.[^)]*mcp-shutdown\.mjs/);
+    expect(orphan?.detail).not.toContain("p".repeat(120));
     expect(wrappedReport.findings[0]?.detail).not.toMatch(/exited on SIGTERM/);
     expect(wrapped.dead).toBe(true);
 
@@ -237,7 +248,13 @@ async function runWrapped(fixture: string, exec: boolean): Promise<Ran> {
     path.join(realpathSync(os.tmpdir()), "gauntlet-shutdown-"),
   );
   const pidFile = path.join(dir, "pid");
-  const server = `"${process.execPath}" "${fixture}" term "${pidFile}"`;
+  // Longer than the finding keeps of one argument, so a head cut would
+  // drop the script name that the assertion looks for.
+  const nest = path.join(dir, "p".repeat(120));
+  mkdirSync(nest);
+  const script = path.join(nest, "mcp-shutdown.mjs");
+  symlinkSync(fixture, script);
+  const server = `"${process.execPath}" "${script}" term "${pidFile}"`;
   const command = `sh -c ${quote(exec ? `exec ${server}` : server)}`;
   try {
     let report: ScanReport | undefined;
