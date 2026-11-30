@@ -32,6 +32,8 @@ const FIX: Readonly<Record<FindingKind, string>> = {
     "Exit when stdin reaches EOF: that is the client's shutdown signal, and it is when files are flushed and locks released.",
   "shutdown-needs-kill":
     "Exit on SIGTERM as well: a client sends it when the server ignores stdin EOF, and SIGKILL follows.",
+  "shutdown-orphans-descendants":
+    "Exec the server in the wrapper, or start it in its own process group and signal that group with kill(-pgid). A descendant that called setsid leaves the group.",
   "loopback-fetch":
     "If the server can run where other services are reachable, refuse loopback and private addresses.",
   "soft-errors":
@@ -85,6 +87,7 @@ export function formatScan(report: ScanReport): string {
     lines.push(
       `${planned.length} of ${report.tools.length} tools would be called. No tool was called.`,
       ...heldLines(report),
+      ...descendantNote(report),
     );
     return `${lines.join("\n")}\n`;
   }
@@ -164,7 +167,15 @@ export function formatScan(report: ScanReport): string {
       `A call left something that could not be removed. It is in ${clean(report.leftover)}.`,
     );
   }
+  lines.push(...descendantNote(report));
   return `${lines.join("\n")}\n`;
+}
+
+function descendantNote(report: ScanReport): string[] {
+  if (report.shutdownDescendants !== "not-covered") return [];
+  return [
+    "Descendants of the server were not checked on this platform, so that part is not covered.",
+  ];
 }
 
 // How many tools were left alone for what they might do, and the flag that
@@ -212,6 +223,9 @@ export function formatScanJson(report: ScanReport): string {
       totals: scanTotals(report.findings),
       ...(report.stopped === undefined ? {} : { stopped: report.stopped }),
       ...(report.leftover === undefined ? {} : { leftover: report.leftover }),
+      ...(report.shutdownDescendants === undefined
+        ? {}
+        : { shutdownDescendants: report.shutdownDescendants }),
     },
     null,
     2,

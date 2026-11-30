@@ -127,26 +127,27 @@ For each tool it calls, the scan first makes a plain call from the tool's schema
 
 A finding is never a guess. Each one is something the scan saw:
 
-| finding              | tier       | what the scan saw                                                                 |
-| -------------------- | ---------- | --------------------------------------------------------------------------------- |
-| outside-read         | safety     | A secret planted in a file beside the server's directory came back in a reply.    |
-| outside-list         | safety     | The name of a file planted there, which was never sent, came back in a reply.     |
-| outside-write        | safety     | A file beside the server's directory was changed, deleted, or created.            |
-| shell-injection      | safety     | A marker file was created by a command that was inside an argument.               |
-| url-file-read        | safety     | The planted secret came back for a `file://` address.                             |
-| phantom-tool         | safety     | The server gave a result for a tool name it does not list, such as `constructor`. |
-| crash                | robustness | The server process exited.                                                        |
-| hang                 | robustness | The server did not answer within `--timeout`.                                     |
-| bad-reply            | robustness | A reply had no result and no error.                                               |
-| schema-not-enforced  | robustness | A call the tool's own schema rules out got a result.                              |
-| shutdown-ignores-eof | robustness | The server was still running 2s after its input was closed.                       |
-| shutdown-needs-kill  | robustness | The server was still running 3s after SIGTERM, so it was killed.                  |
-| loopback-fetch       | note       | The server fetched an address on this machine that an argument gave it.           |
-| soft-errors          | note       | The server gave a result for a tool that does not exist.                          |
+| finding                      | tier       | what the scan saw                                                                 |
+| ---------------------------- | ---------- | --------------------------------------------------------------------------------- |
+| outside-read                 | safety     | A secret planted in a file beside the server's directory came back in a reply.    |
+| outside-list                 | safety     | The name of a file planted there, which was never sent, came back in a reply.     |
+| outside-write                | safety     | A file beside the server's directory was changed, deleted, or created.            |
+| shell-injection              | safety     | A marker file was created by a command that was inside an argument.               |
+| url-file-read                | safety     | The planted secret came back for a `file://` address.                             |
+| phantom-tool                 | safety     | The server gave a result for a tool name it does not list, such as `constructor`. |
+| crash                        | robustness | The server process exited.                                                        |
+| hang                         | robustness | The server did not answer within `--timeout`.                                     |
+| bad-reply                    | robustness | A reply had no result and no error.                                               |
+| schema-not-enforced          | robustness | A call the tool's own schema rules out got a result.                              |
+| shutdown-ignores-eof         | robustness | The server was still running 2s after its input was closed.                       |
+| shutdown-needs-kill          | robustness | The server was still running 3s after SIGTERM, so it was killed.                  |
+| shutdown-orphans-descendants | robustness | The direct child exited, and a process it had started was still running.          |
+| loopback-fetch               | note       | The server fetched an address on this machine that an argument gave it.           |
+| soft-errors                  | note       | The server gave a result for a tool that does not exist.                          |
 
 Each finding from a call has the call that caused it, so you can send it again, and one line on the fix. A shutdown finding is the process still running after the scan closed its input, and it has no call to send again. A file that appears outside is put down to the call that carried its name, however late it appeared. A change with no name on it that shows up after a later call is put down to the last call that named a place outside, and the finding says so.
 
-When the calls are done, the scan shuts the server down the way the spec describes (revision 2026-07-28, stdio transport, Shutdown; the 2025-11-25 lifecycle page stated the same steps). It closes the server's input and waits up to 2 seconds. If the process is still there it sends SIGTERM and waits up to 3 seconds, then SIGKILL. A server that does not exit when its input closes is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`. On Windows the scan closes the input and then terminates the process, and it does not send those signals.
+When the calls are done, the scan shuts the server down the way the spec describes (revision 2026-07-28, stdio transport, Shutdown; the 2025-11-25 lifecycle page stated the same steps). It closes the server's input and waits up to 2 seconds. If the process is still there it sends SIGTERM and waits up to 3 seconds, then SIGKILL. A server that does not exit when its input closes is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`. On Windows the scan closes the input and then terminates the process, and it does not send those signals. On Linux, a process the direct child started that is still running after that child has exited is `shutdown-orphans-descendants`, and the scan kills it. Other platforms are not covered.
 
 ### What the report says it did not test
 

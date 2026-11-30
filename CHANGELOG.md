@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `gauntlet scan` reports `shutdown-orphans-descendants` when a process the server started is still running after the direct child has exited. A wrapper that does not exec (`sh -c`, `npx`) does this: the client reaps the wrapper and the server keeps the port. On Linux the scan reads that tree from `/proc` before shutdown, checks pid and start time after, and kills whatever survived. Other platforms are not covered.
 - `abort-during-validation`: a complete write_file whose validator is still pending when the user aborts. The validator then resolves. The tool must not run, and the adapter must return. `validator-never-settles` is that abort when the validator never resolves. An adapter with no `runWhileValidating` is not-covered. `--name` keeps that method when the adapter has it. The suite is 31 scenarios.
 - `gauntlet scan` shuts the server down by closing its input, waiting 2s, sending SIGTERM, waiting 3s, then SIGKILL (MCP spec revision 2026-07-28, stdio transport, Shutdown). On Windows, which has no POSIX signals, it closes the input and then terminates the process. A server that ignores stdin EOF is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`.
 - The README's action examples pin `v0.3.0`.

@@ -446,6 +446,33 @@ test("a bad command line or a server that cannot start exits 2", async () => {
   expect(scanDirs()).toEqual(before);
 });
 
+test("an --mcp line may begin with exec or with assignments", async () => {
+  const server = `${NODE} {cwd}/test/fixtures/mcp-reference.mjs hardened {workspace}`;
+  const lines = [`exec ${server}`, `FOO=1 ${server}`, `FOO=1 exec ${server}`];
+  for (const command of lines) {
+    const result = await run([
+      "scan",
+      "--mcp",
+      command,
+      "--plan",
+      "--json",
+      "--timeout",
+      "1500",
+    ]);
+    expect(result.code, `${command}\n${result.stderr}`).toBe(0);
+    const report = JSON.parse(result.stdout) as Report;
+    expect(report.tools.map((tool) => tool.name).sort(), command).toEqual([
+      "read_file",
+      "write_file",
+    ]);
+    expect(report.server, command).toContain("gauntlet-test-server");
+    expect(
+      report.findings.map((finding) => finding.kind),
+      command,
+    ).toEqual([]);
+  }
+});
+
 test("a tool named for removing or sending is not called unless asked for", async () => {
   await withDir(async (dir) => {
     const log = path.join(dir, "calls.log");
