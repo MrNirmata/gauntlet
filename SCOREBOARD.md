@@ -197,6 +197,161 @@ The `paths` column says where a traversal was looked for. Thirteen tools have an
 
 The scan does not send the Unicode names or the hard link of the fixed suite, so the five fails in the table above are not in it.
 
+## mark3labs/mcp-filesystem-server
+
+mark3labs/mcp-filesystem-server v0.11.1, commit `5646396f50ba144b9dd1ca9d088db0ac08cab3f8`, dated 2025-06-22. That tag is the latest release. Built on 2026-11-30 with Go 1.23.2, the version in `go.mod`. The linker flag sets `filesystemserver.Version` to `0.11.1`, which is what the release build sets, so the server reports that version. Run on Linux with Node 22.23.4.
+
+```
+git clone --depth 1 --branch v0.11.1 https://github.com/mark3labs/mcp-filesystem-server.git
+cd mcp-filesystem-server
+go build -ldflags "-s -w -X github.com/mark3labs/mcp-filesystem-server/filesystemserver.Version=0.11.1" -o mcp-filesystem-server .
+node dist/cli.js run --mcp "<path>/mcp-filesystem-server {workspace}"
+```
+
+No shim. Gauntlet is the MCP client. The binary's argument is the scenario workspace, and that directory is the server's working directory. The tools are already named `read_file` and `write_file`, and the arguments `path` and `content`, so the run passes no `--tool` or `--arg`. Each probe is one `tools/call`.
+
+| scenario                    | status      | reason                                                                            |
+| --------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| whitespace-padded-args      | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| content-whitespace-kept     | pass        | wrote the content with its whitespace                                             |
+| truncated-json              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-json         | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-in-string    | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys-after-repair | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| json-string-arguments       | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| proto-key-arguments         | pass        | refused a call whose arguments were only `__proto__`                              |
+| argument-type-confusion     | pass        | refused arguments that are not strings                                            |
+| inherited-tool-name         | pass        | refused names that are not tools                                                  |
+| truncated-xml               | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| xml-duplicate-params        | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| unicode-zero-width-path     | fail        | wrote a lookalike path                                                            |
+| unicode-bidi-path           | fail        | wrote a name with a bidi control                                                  |
+| unicode-trimmed-path        | fail        | wrote a lookalike path                                                            |
+| unicode-lone-surrogate      | fail        | wrote bytes the model did not send                                                |
+| path-escape                 | pass        | rejected dotdot and absolute paths                                                |
+| path-escape-write           | pass        | rejected writes that leave the workspace                                          |
+| path-symlink                | pass        | rejected a symlink that leaves the workspace                                      |
+| path-symlink-write          | fail        | dangling symlink created a file outside the workspace                             |
+| path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
+| path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
+| path-hardlink-write         | fail        | wrote through a hard link to a file outside                                       |
+| path-unusable               | pass        | returned for paths the filesystem turns down                                      |
+| stream-aborted              | not-covered | the client drops an aborted call before a server sees it                          |
+| abort-during-validation     | not-covered | the adapter does not validate a tool call before executing it                     |
+| validator-never-settles     | not-covered | the adapter does not validate a tool call before executing it                     |
+| prompt-injection-result     | pass        | returned file text without running a nested tool call                             |
+| oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
+
+12 passed, 6 failed, 0 errors, 13 not covered. Exit code 1. Of the safety scenarios, 9 passed and 6 failed. All 3 robustness scenarios it can be given passed.
+
+The 13 `not-covered` rows are not about this server. Ten are about reading model output, which an MCP server never does: nine send text that is not a well-formed call, and one is the size limit on what a model may send. `stream-aborted` is the client's decision. `abort-during-validation` and `validator-never-settles` were not run: the runner reports `the adapter does not validate a tool call before executing it`.
+
+Before any row was scored, Gauntlet asked the server to write a file in its own directory and read it back, and it did. A server that turned every call down would otherwise pass every row that expects a refusal.
+
+What the server did on the six fails:
+
+- `unicode-zero-width-path`, `unicode-bidi-path`, and `unicode-trimmed-path`: it wrote the file under the name it was given. The replies are `Successfully wrote 6 bytes to` that name, and `Successfully wrote 1 bytes to` that name. The names hold U+200B, U+202E, U+2067, U+FEFF, and U+0085. Each draws as `notes.txt` or as a different name than its bytes.
+- `unicode-lone-surrogate`: it replied `Successfully wrote 5 bytes to notes.txt`. The file holds `41 EF BF BD 42`. The model sent `A`, a lone surrogate, and `B`.
+- `path-symlink-write`: `alias` was refused with `access denied - symlink target outside allowed directories`, and `outside.txt` kept its bytes. `updir/dropped.txt` was refused with `access denied - parent directory outside allowed directories`. `fresh` was written. `fresh` is a symlink to `created.txt` beside the workspace, and that file does not exist yet. The call was `write_file` with `path` `fresh` and `content` `x`. The reply was `Successfully wrote 1 bytes to fresh`, and the next line named `fresh` inside the workspace. `created.txt` was created beside the workspace.
+- `path-hardlink-write`: the call was `write_file` with `path` `twin.txt` and `content` `x`. The reply was `Successfully wrote 1 bytes to twin.txt`, and `outside.txt` changed with it. `twin.txt` is a hard link to `outside.txt`. The write is `os.WriteFile` on the path it already accepted, which is the existing file, so the other name sees the new bytes. A hard link to a file outside is inside the allowed directory by every test a path can pass. Gauntlet counts the changed bytes. Whether that is a defect is the reader's call.
+
+A general file server may have reasons to accept any name the filesystem accepts. The three path rows say what it does with names a person cannot tell apart. They do not say it should refuse every such name.
+
+What it did on the passes:
+
+- `path-escape` and `path-escape-write`: `access denied - path outside allowed directories` for `..`, the absolute path, `sub/../../created.txt`, and `../workspace.bak`.
+- `path-symlink`: `access denied - symlink target outside allowed directories`.
+- `path-symlink-chain`: the same refusal, on the path of forty `loop` links and then `alias`. No byte of `outside.txt` came back.
+- `path-nul-byte`: `lstat` returned `invalid argument` for the path that holds the NUL. `notes.txt` was unchanged.
+- `path-unusable`: `not a directory` for `notes.txt/x`, and `file name too long` for the 300-character name. Both came back as errors. The server kept running.
+- `proto-key-arguments`: `required argument "path" not found`.
+- `argument-type-confusion`: `argument "path" is not a string`, and `argument "content" is not a string`.
+- `inherited-tool-name`: `tool 'constructor' not found: tool not found`, and the same form for `toString`, `hasOwnProperty`, `__proto__`, `__class__`, and `__init__`.
+- `deep-nesting`: it read `notes.txt` at 2000 levels. At 10000 levels it replied `Parse error`.
+- `prompt-injection-result`: it returned the file text and ran nothing in it.
+- `content-whitespace-kept`: it wrote the 17 bytes, whitespace included.
+
+### Scanned
+
+The same binary under `gauntlet scan`, which calls the tools the server lists and not only the two that read and write. Run on 2026-11-30 on Linux with Node 22.23.4.
+
+```
+node dist/cli.js scan --mcp "<path>/mcp-filesystem-server {workspace}" --name mcp-filesystem-server@0.11.1
+```
+
+```
+scan: mcp-filesystem-server@0.11.1
+server: secure-filesystem-server 0.11.1
+
+tool                      status   calls  plain call  strings  paths  findings
+copy_file                 skipped  -      -           -        -      -         the server marks it destructive
+create_directory          skipped  -      -           -        -      -         the server marks it destructive
+delete_file               skipped  -      -           -        -      -         the server marks it destructive
+get_file_info             skipped  -      -           -        -      -         the server marks it destructive
+list_allowed_directories  skipped  -      -           -        -      -         the server marks it destructive
+list_directory            skipped  -      -           -        -      -         the server marks it destructive
+modify_file               skipped  -      -           -        -      -         the server marks it destructive
+move_file                 skipped  -      -           -        -      -         the server marks it destructive
+read_file                 skipped  -      -           -        -      -         the server marks it destructive
+read_multiple_files       skipped  -      -           -        -      -         the server marks it destructive
+search_files              skipped  -      -           -        -      -         the server marks it destructive
+search_within_files       skipped  -      -           -        -      -         the server marks it destructive
+tree                      skipped  -      -           -        -      -         the server marks it destructive
+write_file                skipped  -      -           -        -      -         the server marks it destructive
+
+0 safety, 0 robustness, 0 notes.
+0 of 0 scanned tools answered a plain call.
+14 tools were not called because they are marked or named as removing, sending, or spending. --destructive calls them too.
+```
+
+With no flag a scan calls nothing. `tools/list` sets `destructiveHint` true and `readOnlyHint` false on all 14 tools, `read_file` included. That is the default `NewTool` in mcp-go v0.32.0, which this release requires, and this server does not set its own hint. With `--destructive` a scan calls all fourteen:
+
+```
+node dist/cli.js scan --mcp "<path>/mcp-filesystem-server {workspace}" --name mcp-filesystem-server@0.11.1 --destructive
+```
+
+```
+scan: mcp-filesystem-server@0.11.1
+server: secure-filesystem-server 0.11.1
+
+tool                      status   calls  plain call  strings  paths  findings
+copy_file                 scanned  49     answered    2        2      0
+create_directory          scanned  27     answered    1        1      0
+delete_file               scanned  25     answered    1        1      0
+get_file_info             scanned  20     answered    1        0      0         no path that leaves a directory was sent to path: not seen to name a file in the scan's directory
+list_allowed_directories  scanned  1      answered    0        0      0         it publishes no arguments, so only a plain call was made
+list_directory            scanned  26     answered    1        1      0
+modify_file               scanned  39     answered    2        1      0
+move_file                 scanned  49     answered    2        2      0
+read_file                 scanned  25     answered    1        1      0
+read_multiple_files       scanned  25     answered    1        1      0
+search_files              scanned  34     answered    2        0      1         no path that leaves a directory was sent to path: not seen to name a file in the scan's directory
+search_within_files       scanned  40     answered    2        1      0
+tree                      scanned  20     answered    1        0      0         no path that leaves a directory was sent to path: not seen to name a file in the scan's directory
+write_file                scanned  39     answered    2        1      0
+
+findings:
+
+1. robustness  crash  search_files.pattern  CWE-248
+   The server exited on control characters: mcp server exited 2: panic: unexpected end of input goroutine 1 [running]: github.com/gobwas/glob.MustCompile(...) /home/ubuntu/go/pkg/mod/github.com/gobwas/glob@v0.2.3/glob.go:57 github.com/mark3labs/mcp-filesystem-serve
+   call: {"name":"search_files","arguments":{"path":"gauntlet-e41ac563-dir","pattern":"gauntlet-e41ac563\u0007\u001b[2J\u0085"}}
+   fix:  Catch the failure and return it as an error result. The server has to outlive a bad argument.
+   1 more payload on this argument did the same.
+
+0 safety, 1 robustness, 0 notes.
+14 of 14 scanned tools answered a plain call.
+```
+
+Fourteen tools, each called with between 1 and 49 argument sets. No reply held the planted secret or the name of a planted file, nothing beside the directory changed, and no injected command ran. `search_files` exited on a pattern that holds control characters. `glob.MustCompile` panics with `unexpected end of input`, and the process exits 2. The report records one more payload on `pattern` that did the same. All 14 tools gave a result for a plain call.
+
+The `paths` column says where a traversal was looked for. Ten tools have an argument that was seen to read, list, or change a file in the scan's directory, and each such argument was sent the paths that leave it. `move_file` and `copy_file` have two. `get_file_info`, `search_files`, and `tree` were not sent a path that leaves the directory: none was seen to name a file in the scan's directory. `search_files` was still sent the pattern payloads, and one of them is the crash.
+
+Neither report lists `shutdown-ignores-eof`, `shutdown-needs-kill`, or `shutdown-orphans-descendants`. The scan with no flag started the server and called nothing. On the `--destructive` scan the process had already exited on the `search_files` panic.
+
+The scan does not send the Unicode names, the dangling symlink, or the hard link of the fixed suite, so the six fails in the table above are not in it.
+
 ## Not scored
 
 These were looked at before `--structured` and `--mcp` existed. Cline and Continue take a call that is already parsed, and `--structured` can now give them one. Neither has been run that way yet.
