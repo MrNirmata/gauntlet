@@ -59,7 +59,7 @@ node dist/cli.js run --adapter reference-naive
 node dist/cli.js show duplicate-keys-after-repair
 ```
 
-`gauntlet run` runs the scenarios. `gauntlet help` lists every option and the exit codes.
+`gauntlet run` runs the scenarios. `gauntlet help` lists every option and the exit codes. `--config <file>` runs every target in a JSON file, in order. Several targets describes the file.
 
 `--scenario <id>` runs one scenario. `--category <name>` runs one category. Both repeat, and both take a comma-separated list. Together they add up.
 
@@ -255,7 +255,7 @@ Each probe carries `call`, with `name` and `arguments`, next to `raw`. The argum
 
 ## Black-box mode
 
-`--exec` and `--http` test a program that is not a JavaScript adapter. Python, Rust, and Go fit here. `--adapter`, `--exec`, `--http`, and `--mcp` are mutually exclusive, and one of them is required.
+`--exec` and `--http` test a program that is not a JavaScript adapter. Python, Rust, and Go fit here. `--adapter`, `--exec`, `--http`, and `--mcp` are mutually exclusive, and one of them is required. `--config` names a file of targets instead of one of them.
 
 `--exec "<command>"` runs the command in a shell for each probe. The command runs from the directory you start gauntlet in, and tool paths must be resolved against `sandboxDir`. Gauntlet writes one JSON line to stdin and closes it:
 
@@ -292,6 +292,35 @@ The file holds `gauntletVersion`, `adapter`, and `scenarios`. Scenario ids are s
 A regression is `pass` or `not-covered` in the file and `fail` or `error` now. `fail` or `error` in the file and `pass` now is an improvement. A scenario this version runs that the file does not name is new. A new `fail` or `error` prints a warning. `--strict` counts it as a regression. A name in the file that this version does not run is ignored. The report lists regressions, improvements, and new scenarios, and says to rerun with `--update-baseline` when something improved. `--json` adds `baseline` with `regressions`, `improvements`, and `new`.
 
 `--baseline` and `--update-baseline` are mutually exclusive. A missing or invalid baseline file exits 2. `--update-baseline` records every scenario, so it exits 2 with `--scenario`, `--category`, or `--tier`.
+
+## Several targets
+
+`--config <file>` runs every target in one JSON file, one after another. This is for a repository with more than one agent or server. `gauntlet scan` does not read the file.
+
+```json
+{
+  "targets": [
+    {
+      "name": "nanocoder",
+      "exec": "node ./adapter.js",
+      "structured": true,
+      "baseline": "gauntlet-baseline.nanocoder.json"
+    },
+    {
+      "name": "fs-server",
+      "mcp": "npx -y @modelcontextprotocol/server-filesystem {workspace}"
+    }
+  ]
+}
+```
+
+Each target has a `name` and exactly one of `adapter`, `exec`, `http`, or `mcp`. It may also set `structured`, `baseline`, `update-baseline`, `tier`, `scenario`, `category`, and, on an `mcp` target, `tool` and `arg`. The values are the same as those flags. `--config` cannot be combined with them.
+
+`--json`, `--verbose`, `--junit`, `--sarif`, `--sarif-location`, `--fail-on`, `--timeout`, and `--strict` apply to every target. The text report prints `target: <name>` and then the usual summary. `--json` prints one object keyed by target name, and each value is the usual report. `--sarif` writes one file with one run per target. `--junit` writes one file with one suite per target.
+
+The exit code is the worst of the targets. A bad file exits 2 before anything runs. A target that then fails to start is left out of the report and does not stop the later targets.
+
+A relative `baseline`, `update-baseline`, or `adapter` path is resolved from the directory that contains the config file. `exec`, `http`, and `mcp` are left as written, and a command still runs from the directory you started in. There is no per-target working directory. The `--config` path itself, and `--sarif` and `--junit` paths, are relative to the directory you started in.
 
 ## GitHub Action
 
@@ -491,6 +520,5 @@ Gauntlet is a test harness. The sandbox is a temp directory, not a security boun
 ## Roadmap
 
 - More entries on the scoreboard: other MCP file servers, and agents through `--structured`. See [SCOREBOARD.md](SCOREBOARD.md).
-- One config file that runs several targets, for a repository with more than one agent or server.
 - Adapters for a real XML tool-call parser and an OpenAI or Anthropic function-call JSON layer.
 - Windows.
