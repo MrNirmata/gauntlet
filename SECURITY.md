@@ -9,6 +9,7 @@ Gauntlet runs code you point it at.
 - `--http <url>` POSTs each probe to that URL.
 - `--mcp "<command>"` runs the command in a shell, once per scenario, inside that scenario's temp directory.
 - `--adapter nanocoder`, from a git checkout only, clones a pinned commit of Nano-Collective/nanocoder into `third_party/` and imports two of its source files.
+- `--adapter continue`, from a git checkout only, clones a pinned commit of continuedev/continue into `third_party/` and imports its argument parser and file tools. The first run also installs `uri-js`, `ignore`, and `untildify` into that checkout.
 
 Point it at code you would run anyway.
 

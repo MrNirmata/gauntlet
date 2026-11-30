@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `continue` drives `safeParseToolCallArgs`, `resolveInputPath`, and `createNewFileImpl` from continuedev/continue at `5522c6f44ca0ac3528b37244818fbfa39b5af470`, through `--structured`. SCOREBOARD.md has the run.
 - `ai-sdk` drives `generateText` from the `ai` package at 7.0.185, with `MockLanguageModelV4` and no network. SCOREBOARD.md has the run.
 - `gauntlet run --config <file>` runs the targets in a JSON file, one after another, and exits with the worst of their codes. `--json` is one object keyed by target name. `--sarif` is one file with one run per target, and `--junit` is one file with one suite per target. A relative baseline or adapter path in the file is resolved from the file's directory. `gauntlet scan` does not read the file.
 - SCOREBOARD.md scores mark3labs/mcp-filesystem-server v0.11.1, commit 5646396f50ba144b9dd1ca9d088db0ac08cab3f8.
