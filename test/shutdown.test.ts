@@ -175,58 +175,62 @@ test("a scan that fails or times out still reaps a server that traps SIGTERM", a
 });
 
 // sh -c without exec keeps a shell in front of the server. sh -c 'exec ...'
-// replaces that shell, so the process that exits is the server.
-test("a wrapper that does not exec leaves a descendant, and exec does not", async () => {
-  const fixture = path.join(process.cwd(), "test/fixtures/mcp-shutdown.mjs");
-  const wrapped = await runWrapped(fixture, false);
-  const replaced = await runWrapped(fixture, true);
+// replaces that shell, so the process that exits is the server. The tree is
+// read from /proc, so this is Linux only.
+test.skipIf(process.platform !== "linux")(
+  "a wrapper that does not exec leaves a descendant, and exec does not",
+  async () => {
+    const fixture = path.join(process.cwd(), "test/fixtures/mcp-shutdown.mjs");
+    const wrapped = await runWrapped(fixture, false);
+    const replaced = await runWrapped(fixture, true);
 
-  expect(wrapped.thrown).toBeUndefined();
-  const wrappedReport = wrapped.report as ScanReport;
-  expect(kinds(wrappedReport)).toEqual([
-    "shutdown-ignores-eof",
-    "shutdown-orphans-descendants",
-  ]);
-  const orphan = wrappedReport.findings[1];
-  expect(orphan).toMatchObject({
-    tier: "robustness",
-    tool: "(shutdown)",
-    cwe: ["CWE-404"],
-    call: "{}",
-  });
-  expect(orphan?.detail).toMatch(
-    /direct child exited but descendants survived: \d+ \(/,
-  );
-  expect(orphan?.detail).toContain("mcp-shutdown.mjs");
-  expect(wrappedReport.findings[0]?.detail).not.toMatch(/exited on SIGTERM/);
-  expect(wrapped.dead).toBe(true);
+    expect(wrapped.thrown).toBeUndefined();
+    const wrappedReport = wrapped.report as ScanReport;
+    expect(kinds(wrappedReport)).toEqual([
+      "shutdown-ignores-eof",
+      "shutdown-orphans-descendants",
+    ]);
+    const orphan = wrappedReport.findings[1];
+    expect(orphan).toMatchObject({
+      tier: "robustness",
+      tool: "(shutdown)",
+      cwe: ["CWE-404"],
+      call: "{}",
+    });
+    expect(orphan?.detail).toMatch(
+      /direct child exited but descendants survived: \d+ \(/,
+    );
+    expect(orphan?.detail).toContain("mcp-shutdown.mjs");
+    expect(wrappedReport.findings[0]?.detail).not.toMatch(/exited on SIGTERM/);
+    expect(wrapped.dead).toBe(true);
 
-  expect(replaced.thrown).toBeUndefined();
-  const replacedReport = replaced.report as ScanReport;
-  expect(kinds(replacedReport)).toEqual(["shutdown-ignores-eof"]);
-  expect(replacedReport.findings[0]?.detail).toMatch(
-    /exited on SIGTERM after (\d+)ms/,
-  );
-  expect(replaced.dead).toBe(true);
+    expect(replaced.thrown).toBeUndefined();
+    const replacedReport = replaced.report as ScanReport;
+    expect(kinds(replacedReport)).toEqual(["shutdown-ignores-eof"]);
+    expect(replacedReport.findings[0]?.detail).toMatch(
+      /exited on SIGTERM after (\d+)ms/,
+    );
+    expect(replaced.dead).toBe(true);
 
-  const printed = JSON.parse(formatScanJson(wrappedReport)) as {
-    findings: { kind: string; fix: string }[];
-    shutdownDescendants?: string;
-  };
-  const fix = printed.findings.find(
-    (finding) => finding.kind === "shutdown-orphans-descendants",
-  )?.fix;
-  expect(fix).toMatch(/exec/i);
-  expect(fix).toContain("kill(-pgid)");
-  expect(fix).toContain("setsid");
-  expect(printed.shutdownDescendants).toBeUndefined();
-  const noted = formatScan({
-    ...wrappedReport,
-    shutdownDescendants: "not-covered",
-  });
-  expect(noted).toContain("not covered");
-  expect(serversLeft()).toEqual([]);
-});
+    const printed = JSON.parse(formatScanJson(wrappedReport)) as {
+      findings: { kind: string; fix: string }[];
+      shutdownDescendants?: string;
+    };
+    const fix = printed.findings.find(
+      (finding) => finding.kind === "shutdown-orphans-descendants",
+    )?.fix;
+    expect(fix).toMatch(/exec/i);
+    expect(fix).toContain("kill(-pgid)");
+    expect(fix).toContain("setsid");
+    expect(printed.shutdownDescendants).toBeUndefined();
+    const noted = formatScan({
+      ...wrappedReport,
+      shutdownDescendants: "not-covered",
+    });
+    expect(noted).toContain("not covered");
+    expect(serversLeft()).toEqual([]);
+  },
+);
 
 async function runWrapped(fixture: string, exec: boolean): Promise<Ran> {
   const dir = mkdtempSync(
