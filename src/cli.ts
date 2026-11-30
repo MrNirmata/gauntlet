@@ -314,6 +314,7 @@ const SCAN_KINDS: readonly string[] = [
   "schema-not-enforced",
   "shutdown-ignores-eof",
   "shutdown-needs-kill",
+  "shutdown-orphans-descendants",
   "loopback-fetch",
   "soft-errors",
 ];

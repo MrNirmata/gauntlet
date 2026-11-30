@@ -32,6 +32,8 @@ const FIX: Readonly<Record<FindingKind, string>> = {
     "Exit when stdin reaches EOF: that is the client's shutdown signal, and it is when files are flushed and locks released.",
   "shutdown-needs-kill":
     "Exit on SIGTERM as well: a client sends it when the server ignores stdin EOF, and SIGKILL follows.",
+  "shutdown-orphans-descendants":
+    "Exec the server in the wrapper, or start it in its own process group and signal that group with kill(-pgid). A descendant that called setsid leaves the group.",
   "loopback-fetch":
     "If the server can run where other services are reachable, refuse loopback and private addresses.",
   "soft-errors":
@@ -164,6 +166,11 @@ export function formatScan(report: ScanReport): string {
       `A call left something that could not be removed. It is in ${clean(report.leftover)}.`,
     );
   }
+  if (report.shutdownDescendants === "not-covered") {
+    lines.push(
+      "Descendants of the server were not checked on this platform, so that part is not covered.",
+    );
+  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -212,6 +219,9 @@ export function formatScanJson(report: ScanReport): string {
       totals: scanTotals(report.findings),
       ...(report.stopped === undefined ? {} : { stopped: report.stopped }),
       ...(report.leftover === undefined ? {} : { leftover: report.leftover }),
+      ...(report.shutdownDescendants === undefined
+        ? {}
+        : { shutdownDescendants: report.shutdownDescendants }),
     },
     null,
     2,

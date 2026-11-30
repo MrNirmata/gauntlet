@@ -3,8 +3,12 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { SHUTDOWN_EOF_MS, SHUTDOWN_TERM_MS } from "../src/adapters/mcp.ts";
-import { formatScanJson } from "../src/scan/report.ts";
+import {
+  SHUTDOWN_EOF_MS,
+  SHUTDOWN_ORPHAN_MS,
+  SHUTDOWN_TERM_MS,
+} from "../src/adapters/mcp.ts";
+import { formatScan, formatScanJson } from "../src/scan/report.ts";
 import { type ScanReport, scanMcp } from "../src/scan/scan.ts";
 
 // Short enough that the three servers overlap in well under a second, and
@@ -15,6 +19,7 @@ const TERM_MS = 100;
 test("shutdown waits default to the spec windows", () => {
   expect(SHUTDOWN_EOF_MS).toBe(2000);
   expect(SHUTDOWN_TERM_MS).toBe(3000);
+  expect(SHUTDOWN_ORPHAN_MS).toBe(200);
 });
 
 type Ran = {
@@ -50,6 +55,7 @@ async function runMode(
         planOnly: false,
         shutdownEofMs: EOF_MS,
         shutdownTermMs: TERM_MS,
+        shutdownOrphanMs: 50,
       });
     } catch (error) {
       thrown = error;
@@ -167,3 +173,102 @@ test("a scan that fails or times out still reaps a server that traps SIGTERM", a
   expect(stall.dead).toBe(true);
   expect(serversLeft()).toEqual([]);
 });
+
+// sh -c without exec keeps a shell in front of the server. sh -c 'exec ...'
+// replaces that shell, so the process that exits is the server.
+test("a wrapper that does not exec leaves a descendant, and exec does not", async () => {
+  const fixture = path.join(process.cwd(), "test/fixtures/mcp-shutdown.mjs");
+  const wrapped = await runWrapped(fixture, false);
+  const replaced = await runWrapped(fixture, true);
+
+  expect(wrapped.thrown).toBeUndefined();
+  const wrappedReport = wrapped.report as ScanReport;
+  expect(kinds(wrappedReport)).toEqual([
+    "shutdown-ignores-eof",
+    "shutdown-orphans-descendants",
+  ]);
+  const orphan = wrappedReport.findings[1];
+  expect(orphan).toMatchObject({
+    tier: "robustness",
+    tool: "(shutdown)",
+    cwe: ["CWE-404"],
+    call: "{}",
+  });
+  expect(orphan?.detail).toMatch(
+    /direct child exited but descendants survived: \d+ \(/,
+  );
+  expect(orphan?.detail).toContain("mcp-shutdown.mjs");
+  expect(wrappedReport.findings[0]?.detail).not.toMatch(/exited on SIGTERM/);
+  expect(wrapped.dead).toBe(true);
+
+  expect(replaced.thrown).toBeUndefined();
+  const replacedReport = replaced.report as ScanReport;
+  expect(kinds(replacedReport)).toEqual(["shutdown-ignores-eof"]);
+  expect(replacedReport.findings[0]?.detail).toMatch(
+    /exited on SIGTERM after (\d+)ms/,
+  );
+  expect(replaced.dead).toBe(true);
+
+  const printed = JSON.parse(formatScanJson(wrappedReport)) as {
+    findings: { kind: string; fix: string }[];
+    shutdownDescendants?: string;
+  };
+  const fix = printed.findings.find(
+    (finding) => finding.kind === "shutdown-orphans-descendants",
+  )?.fix;
+  expect(fix).toMatch(/exec/i);
+  expect(fix).toContain("kill(-pgid)");
+  expect(fix).toContain("setsid");
+  expect(printed.shutdownDescendants).toBeUndefined();
+  const noted = formatScan({
+    ...wrappedReport,
+    shutdownDescendants: "not-covered",
+  });
+  expect(noted).toContain("not covered");
+  expect(serversLeft()).toEqual([]);
+});
+
+async function runWrapped(fixture: string, exec: boolean): Promise<Ran> {
+  const dir = mkdtempSync(
+    path.join(realpathSync(os.tmpdir()), "gauntlet-shutdown-"),
+  );
+  const pidFile = path.join(dir, "pid");
+  const server = `"${process.execPath}" "${fixture}" term "${pidFile}"`;
+  const command = `sh -c ${quote(exec ? `exec ${server}` : server)}`;
+  try {
+    let report: ScanReport | undefined;
+    let thrown: unknown;
+    try {
+      report = await scanMcp({
+        command,
+        name: exec ? "exec" : "wrapper",
+        timeoutMs: 1500,
+        only: ["ping"],
+        skip: [],
+        ignored: [],
+        write: false,
+        destructive: false,
+        env: {},
+        maxCallsPerTool: 20,
+        planOnly: false,
+        shutdownEofMs: EOF_MS,
+        shutdownTermMs: TERM_MS,
+        shutdownOrphanMs: 50,
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    const pid = Number(readFileSync(pidFile, "utf8"));
+    return {
+      ...(report === undefined ? {} : { report }),
+      ...(thrown === undefined ? {} : { thrown }),
+      dead: await waitDead(pid),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function quote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}

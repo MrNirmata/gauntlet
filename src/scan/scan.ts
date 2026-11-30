@@ -28,6 +28,7 @@ import {
   openMcpSession,
   readMcpResult,
   SHUTDOWN_EOF_MS,
+  SHUTDOWN_ORPHAN_MS,
   SHUTDOWN_TERM_MS,
 } from "../adapters/mcp.ts";
 import { track } from "../cleanup.ts";
@@ -57,6 +58,7 @@ export type FindingKind =
   | "schema-not-enforced"
   | "shutdown-ignores-eof"
   | "shutdown-needs-kill"
+  | "shutdown-orphans-descendants"
   | "loopback-fetch"
   | "soft-errors";
 
@@ -117,6 +119,9 @@ export type ScanReport = {
   // The scan's temp directory, when a call left something in it that could
   // not be removed.
   readonly leftover?: string;
+  // Set when the process tree could not be read. Linux is the platform
+  // that check runs on.
+  readonly shutdownDescendants?: "not-covered";
 };
 
 export type ScanOptions = {
@@ -140,9 +145,11 @@ export type ScanOptions = {
   readonly planOnly: boolean;
   // How long to wait after stdin is closed, and after SIGTERM, before the
   // next stage. Defaults are the spec windows, 2s then 3s. Tests pass
-  // shorter ones.
+  // shorter ones. shutdownOrphanMs is the grace after the direct child
+  // exits before a descendant is reported.
   readonly shutdownEofMs?: number;
   readonly shutdownTermMs?: number;
+  readonly shutdownOrphanMs?: number;
 };
 
 // Something wrong with what was asked for, found before any tool is called.
@@ -164,6 +171,7 @@ const WHAT: Readonly<
   // CWE-404: the process does not release what it holds on the way out.
   "shutdown-ignores-eof": { tier: "robustness", cwe: ["CWE-404"] },
   "shutdown-needs-kill": { tier: "robustness", cwe: ["CWE-404"] },
+  "shutdown-orphans-descendants": { tier: "robustness", cwe: ["CWE-404"] },
   "loopback-fetch": { tier: "note", cwe: ["CWE-918"] },
   "soft-errors": { tier: "note", cwe: [] },
 };
@@ -283,6 +291,20 @@ type Canaries = {
   // Empties the workspace of what earlier calls left in it.
   clear(): void;
 };
+
+function orphanDetail(
+  procs: readonly { readonly pid: number; readonly command: string }[],
+): string {
+  const shown = procs.slice(0, 8).map((item) => {
+    const flat = item.command.replace(/\s+/g, " ").trim();
+    const text = flat.length > 0 ? flat : "unknown";
+    const command = text.length > 80 ? `${text.slice(0, 77)}...` : text;
+    return `${item.pid} (${command})`;
+  });
+  const more = procs.length - shown.length;
+  const extra = more > 0 ? `, and ${more} more` : "";
+  return `The direct child exited but descendants survived: ${shown.join(", ")}${extra}.`;
+}
 
 // Calls the tools an MCP server lists, with arguments made from each tool's
 // own schema, and reports what the server did that it should not have.
@@ -703,6 +725,7 @@ export async function scanMcp(options: ScanOptions): Promise<ScanReport> {
 
   let report: ScanReport;
   let removed = true;
+  let shutdownDescendants: "not-covered" | undefined;
   try {
     report = await run();
   } finally {
@@ -710,9 +733,10 @@ export async function scanMcp(options: ScanOptions): Promise<ScanReport> {
     // scan still comes through here, so the child is reaped either way.
     const eofMs = options.shutdownEofMs ?? SHUTDOWN_EOF_MS;
     const termMs = options.shutdownTermMs ?? SHUTDOWN_TERM_MS;
+    const orphanMs = options.shutdownOrphanMs ?? SHUTDOWN_ORPHAN_MS;
     try {
       if (session) {
-        const outcome = await session.shutdown({ eofMs, termMs });
+        const outcome = await session.shutdown({ eofMs, termMs, orphanMs });
         recordShutdown(outcome, eofMs, termMs);
       }
     } finally {
@@ -723,28 +747,53 @@ export async function scanMcp(options: ScanOptions): Promise<ScanReport> {
       removed = removeTree(canaries.top, canaries.top);
     }
   }
-  return removed ? report : { ...report, leftover: canaries.top };
+  const noted = (value: ScanReport): ScanReport =>
+    shutdownDescendants === undefined
+      ? value
+      : { ...value, shutdownDescendants };
+  return removed ? noted(report) : noted({ ...report, leftover: canaries.top });
 
   function recordShutdown(
     outcome: McpShutdown,
     eofMs: number,
     termMs: number,
   ): void {
-    if (outcome.stage === "eof") return;
-    const still = `The server was still running ${eofMs}ms after its input closed.`;
-    const detail =
-      outcome.stage === "term"
-        ? `${still} It exited on SIGTERM after ${outcome.elapsedMs}ms.`
-        : outcome.signaled
-          ? still
-          : `${still} It was terminated after ${outcome.elapsedMs}ms.`;
-    add("shutdown-ignores-eof", "(shutdown)", undefined, detail, "{}");
-    if (outcome.stage === "kill" && outcome.signaled) {
+    const survived =
+      outcome.descendants.status === "ok" ? outcome.descendants.survived : [];
+    if (outcome.descendants.status === "not-covered") {
+      shutdownDescendants = "not-covered";
+    }
+    if (outcome.stage !== "eof") {
+      const still = `The server was still running ${eofMs}ms after its input closed.`;
+      // A descendant that is still up means the direct child leaving is
+      // not the server leaving. Don't describe that as an exit on SIGTERM.
+      const detail =
+        outcome.stage === "term" && survived.length === 0
+          ? `${still} It exited on SIGTERM after ${outcome.elapsedMs}ms.`
+          : outcome.signaled
+            ? still
+            : `${still} It was terminated after ${outcome.elapsedMs}ms.`;
+      add("shutdown-ignores-eof", "(shutdown)", undefined, detail, "{}");
+      if (
+        outcome.stage === "kill" &&
+        outcome.signaled &&
+        survived.length === 0
+      ) {
+        add(
+          "shutdown-needs-kill",
+          "(shutdown)",
+          undefined,
+          `The server was still running ${termMs}ms after SIGTERM. It was killed after ${outcome.elapsedMs}ms.`,
+          "{}",
+        );
+      }
+    }
+    if (survived.length > 0) {
       add(
-        "shutdown-needs-kill",
+        "shutdown-orphans-descendants",
         "(shutdown)",
         undefined,
-        `The server was still running ${termMs}ms after SIGTERM. It was killed after ${outcome.elapsedMs}ms.`,
+        orphanDetail(survived),
         "{}",
       );
     }

@@ -9,6 +9,13 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { track } from "../cleanup.ts";
+import {
+  type DescendantSnapshot,
+  killDescendants,
+  snapshotDescendants,
+  survivorsAfter,
+  type TrackedProcess,
+} from "../descendants.ts";
 import { renameTopLevelKeys, splitCall } from "../structured.ts";
 import type { Adapter, RunOutput, ToolCall } from "../types.ts";
 
@@ -34,19 +41,31 @@ const STOP_WAIT_MS = 1000;
 // https://github.com/maximhq/bifrost/issues/10616
 export const SHUTDOWN_EOF_MS = 2000;
 export const SHUTDOWN_TERM_MS = 3000;
+// After the direct child has exited, how long a descendant may take to
+// leave before it is reported. A child that dies with its parent is not
+// one. Tests pass a shorter wait.
+export const SHUTDOWN_ORPHAN_MS = 200;
 
 export type ShutdownStage = "eof" | "term" | "kill";
+
+export type ShutdownDescendants =
+  | { readonly status: "not-covered" }
+  | { readonly status: "ok"; readonly survived: readonly TrackedProcess[] };
 
 export type McpShutdown = {
   readonly stage: ShutdownStage;
   readonly elapsedMs: number;
   // False on Windows, where SIGTERM and SIGKILL are not sent.
   readonly signaled: boolean;
+  // Processes the direct child had started that were still running after
+  // it exited. Not covered where the process tree cannot be read.
+  readonly descendants: ShutdownDescendants;
 };
 
 export type ShutdownWaits = {
   readonly eofMs?: number;
   readonly termMs?: number;
+  readonly orphanMs?: number;
 };
 const MAX_TOOL_PAGES = 20;
 const CONTROL_FILE = "gauntlet-control.txt";
@@ -451,7 +470,11 @@ async function startSession(
   const line = command
     .replaceAll("{workspace}", () => shellQuote(real))
     .replaceAll("{cwd}", () => shellQuote(process.cwd()));
-  const child = spawn(line, {
+  // The shell would otherwise stay as the process we signal, and the
+  // command would be its child. exec makes that command the direct child,
+  // so a wrapper the user wrote is the one the shutdown waits on. `exit`
+  // is a builtin: exec would look for a program of that name.
+  const child = spawn(launchLine(line), {
     shell: true,
     cwd: real,
     detached: true,
@@ -463,7 +486,22 @@ async function startSession(
     killGroup(child);
     throw new Error("mcp server failed: missing stdio");
   }
-  const untrack = track(() => killGroup(child));
+  // Taken before the first signal, so a child that gets reparented is still
+  // on the list. An interrupt kills the group and then anything the group
+  // signal does not reach.
+  let watched: DescendantSnapshot | undefined;
+  const watch = (): DescendantSnapshot => {
+    if (watched === undefined) {
+      watched = snapshotDescendants(child.pid ?? 0);
+    }
+    return watched;
+  };
+  const killSpawned = (): void => {
+    const snap = watch();
+    killGroup(child);
+    if (snap.status === "ok") killDescendants(snap.descendants);
+  };
+  const untrack = track(killSpawned);
   const pending = new Map<number, Pending>();
   let buffer = "";
   let stderr = "";
@@ -548,7 +586,7 @@ async function startSession(
     buffer += chunk;
     drain();
     if (buffer.length > MAX_BUFFER_CHARS) {
-      killGroup(child);
+      killSpawned();
       end(
         `mcp server sent a message over ${MAX_BUFFER_CHARS} bytes`,
         "oversize",
@@ -581,6 +619,23 @@ async function startSession(
     if (pid === undefined) return false;
     try {
       process.kill(-pid, 0);
+      return true;
+    } catch (error) {
+      const code =
+        error instanceof Error && "code" in error
+          ? (error as NodeJS.ErrnoException).code
+          : undefined;
+      return code === "EPERM";
+    }
+  };
+  // The process we spawned, not its group. A wrapper can exit while a
+  // grandchild it started is still in the group, or has left it.
+  const directAlive = (): boolean => {
+    if (child.exitCode !== null || child.signalCode !== null) return false;
+    const pid = child.pid;
+    if (pid === undefined) return false;
+    try {
+      process.kill(pid, 0);
       return true;
     } catch (error) {
       const code =
@@ -643,6 +698,7 @@ async function startSession(
   // stop() already ran. Do not time a shutdown the scan did not perform,
   // but do not leave a child that the fast kill missed.
   const reapSettled = async (): Promise<McpShutdown> => {
+    const snap = watch();
     if (alive()) {
       if (process.platform === "win32") {
         try {
@@ -656,10 +712,12 @@ async function startSession(
       await untilGone(STOP_WAIT_MS);
       release();
     }
+    if (snap.status === "ok") killDescendants(snap.descendants);
     return {
       stage: "eof",
       elapsedMs: 0,
       signaled: process.platform !== "win32",
+      descendants: descendantsOf(snap, []),
     };
   };
   // The scan's shutdown. Close stdin, wait, then SIGTERM, then SIGKILL.
@@ -673,12 +731,17 @@ async function startSession(
   };
   const runShutdown = async (waits?: ShutdownWaits): Promise<McpShutdown> => {
     end("mcp server stopped", "stopped");
+    // Before any signal. A wrapper that exits on SIGTERM reparents what it
+    // started, and a walk after that no longer finds it.
+    const snapshot = watch();
     const eofMs = waits?.eofMs ?? SHUTDOWN_EOF_MS;
     const termMs = waits?.termMs ?? SHUTDOWN_TERM_MS;
+    const orphanMs = waits?.orphanMs ?? SHUTDOWN_ORPHAN_MS;
     const started = Date.now();
     const posix = process.platform !== "win32";
     let stage: ShutdownStage = "eof";
     let signaled = posix;
+    let survived: readonly TrackedProcess[] = [];
     try {
       try {
         stdin.end();
@@ -699,31 +762,63 @@ async function startSession(
         stage = "kill";
         signaled = false;
       } else {
-        signalGroup(child, "SIGTERM");
-        if (await untilGone(termMs)) {
-          stage = "term";
-        } else {
-          signalGroup(child, "SIGKILL");
-          await untilGone(STOP_WAIT_MS);
-          stage = "kill";
-        }
+        // The direct child only. A SIGTERM to the group would also reach a
+        // grandchild, and a wrapper that does not exec would look the same
+        // as a server that exits on SIGTERM. The group is still what
+        // untilGone watches, and SIGKILL below still goes to the group.
+        signalProcess(child, "SIGTERM");
+        stage = (await untilGone(termMs)) ? "term" : "kill";
       }
     } finally {
-      if (alive()) {
-        if (posix) signalGroup(child, "SIGKILL");
-        else {
-          try {
-            child.kill();
-          } catch {
-            // Already exited.
-          }
-        }
-        await untilGone(STOP_WAIT_MS);
-      }
+      survived = await reapDescendants(snapshot, orphanMs);
       settled = true;
       release();
     }
-    return { stage, elapsedMs: Date.now() - started, signaled };
+    return {
+      stage,
+      elapsedMs: Date.now() - started,
+      signaled,
+      descendants: descendantsOf(snapshot, survived),
+    };
+  };
+  // Descendants that outlive the direct child, then whatever of the group
+  // is still up. Same-group grandchildren are recorded before SIGKILL,
+  // because that signal is what finally reaches them.
+  const reapDescendants = async (
+    snapshot: DescendantSnapshot,
+    orphanMs: number,
+  ): Promise<readonly TrackedProcess[]> => {
+    const found: TrackedProcess[] = [];
+    const take = async (graceMs: number): Promise<void> => {
+      if (directAlive()) return;
+      const more = await survivorsAfter(snapshot, graceMs);
+      for (const item of more) {
+        if (
+          !found.some(
+            (have) =>
+              have.pid === item.pid && have.starttime === item.starttime,
+          )
+        ) {
+          found.push(item);
+        }
+      }
+    };
+    if (!directAlive()) await take(orphanMs);
+    if (alive()) {
+      if (process.platform === "win32") {
+        try {
+          child.kill();
+        } catch {
+          // Already exited.
+        }
+      } else {
+        signalGroup(child, "SIGKILL");
+      }
+      await untilGone(STOP_WAIT_MS);
+    }
+    if (!directAlive()) await take(found.length > 0 ? 0 : orphanMs);
+    killDescendants(found);
+    return found;
   };
   // Close the input and give the server a moment to leave on its own, then
   // kill its group. Used when a call failed and the scan is starting the
@@ -736,10 +831,12 @@ async function startSession(
     }
     if (settled) return;
     end("mcp server stopped", "stopped");
+    const snap = watch();
     stdin.end();
     await wait(POLITE_STOP_MS);
     killGroup(child);
     await wait(STOP_WAIT_MS);
+    if (snap.status === "ok") killDescendants(snap.descendants);
     settled = true;
     release();
   };
@@ -754,7 +851,7 @@ async function startSession(
       const timer = setTimeout(() => {
         pending.delete(id);
         // A server that did not answer one request is not asked another.
-        killGroup(child);
+        killSpawned();
         end(`mcp ${method} timed out after ${timeoutMs}ms`, "timeout");
         reject(
           new McpFailure(
@@ -857,8 +954,28 @@ function notCovered(reason: string): RunOutput {
   return { status: "not-covered", reason };
 }
 
-// `shell: true` runs sh, and the server is sh's child. Killing the process
-// group reaches the server and anything it started.
+function descendantsOf(
+  snapshot: DescendantSnapshot,
+  survived: readonly TrackedProcess[],
+): McpShutdown["descendants"] {
+  if (snapshot.status !== "ok") return { status: "not-covered" };
+  return { status: "ok", survived };
+}
+
+// `shell: true` runs sh. launchLine execs the command in that sh, so the
+// process group leader is the command. SIGKILL to the group still reaches
+// a child that stayed in it. A setsid'd descendant does not, and is killed
+// from the snapshot.
+function signalProcess(child: ChildProcess, signal: NodeJS.Signals): void {
+  const pid = child.pid;
+  if (pid === undefined || pid === process.pid) return;
+  try {
+    process.kill(pid, signal);
+  } catch {
+    // Already exited.
+  }
+}
+
 function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   const pid = child.pid;
   if (pid === undefined || pid === process.pid) return;
@@ -879,6 +996,46 @@ function killGroup(child: ChildProcess): void {
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", () => "'\\''")}'`;
+}
+
+function launchLine(line: string): string {
+  // A compound command (`sleep 1; node server`) has to stay in the shell.
+  // exec would replace the shell with the first program and drop the rest.
+  if (!isSimpleCommand(line)) return line;
+  const quoted = shellQuote(line);
+  const execLine = shellQuote(`exec ${line}`);
+  return `case ${quoted} in exit|exit\\ *) eval ${quoted};; *) eval ${execLine};; esac`;
+}
+
+// True when the shell would run one program. Operators inside quotes are
+// part of an argument, not syntax.
+function isSimpleCommand(line: string): boolean {
+  let quote: "'" | '"' | undefined;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote === "'") {
+      if (char === "'") quote = undefined;
+      continue;
+    }
+    if (quote === '"') {
+      if (char === "\\") {
+        index += 1;
+        continue;
+      }
+      if (char === '"') quote = undefined;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char !== undefined && ";|&()<>\n".includes(char)) return false;
+  }
+  return true;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
