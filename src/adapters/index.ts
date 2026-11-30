@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { aiSdk, aiSdkPresent } from "./ai-sdk.ts";
 import { mcpFilesystem, mcpFsFixturePresent } from "./mcp-fs.ts";
 import { nanocoder } from "./nanocoder.ts";
 import { adapters as referenceAdapters } from "./reference.ts";
@@ -20,6 +21,7 @@ function nanocoderWorkerPresent(): boolean {
 // published file. Register it only when that fixture is on disk.
 export const adapters = [
   ...referenceAdapters,
+  ...(aiSdkPresent() ? [aiSdk] : []),
   ...(mcpFsFixturePresent() ? [mcpFilesystem] : []),
   ...(nanocoderWorkerPresent() ? [nanocoder] : []),
 ];

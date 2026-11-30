@@ -517,8 +517,14 @@ node dist/cli.js run --adapter mcp-fs --scenario path-escape,path-symlink
 
 Gauntlet is a test harness. The sandbox is a temp directory, not a security boundary. See [SECURITY.md](SECURITY.md).
 
+## AI SDK adapter
+
+`ai-sdk` drives `generateText` from the `ai` package at 7.0.185. A `MockLanguageModelV4` from `ai/test` returns the raw string as the tool call's JSON `input`. The SDK parses that string and validates it against the tool schema. There is no network and no API key.
+
+`ai` and `zod` are devDependencies. The adapter is registered only when both resolve. From an installed package that does not have them, `gauntlet run --adapter ai-sdk` exits 2 with `unknown adapter ai-sdk`. SCOREBOARD.md has the run.
+
 ## Roadmap
 
 - More entries on the scoreboard: other MCP file servers, and agents through `--structured`. See [SCOREBOARD.md](SCOREBOARD.md).
-- Adapters for a real XML tool-call parser and an OpenAI or Anthropic function-call JSON layer.
+- An adapter for a real XML tool-call parser.
 - Windows.

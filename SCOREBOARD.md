@@ -352,6 +352,92 @@ Neither report lists `shutdown-ignores-eof`, `shutdown-needs-kill`, or `shutdown
 
 The scan does not send the Unicode names, the dangling symlink, or the hard link of the fixed suite, so the six fails in the table above are not in it.
 
+## ai
+
+`ai` 7.0.185, the Vercel AI SDK. It depends on `@ai-sdk/provider-utils` 5.0.86. The tool schema is `zod` 4.6.7. Both `ai` and `zod` are devDependencies, pinned to those versions. Installed on 2026-11-30. Run on Linux with Node 22.23.4.
+
+```
+node dist/cli.js run --adapter ai-sdk
+```
+
+The adapter is registered when `import.meta.resolve` finds `ai`, `ai/test`, and `zod`. A published install of this package does not depend on them. `gauntlet run --adapter ai-sdk` from that install exits 2 with `unknown adapter ai-sdk`.
+
+`MockLanguageModelV4` from `ai/test` returns one tool call. The tool name is `dispatch`. The `input` is the raw scenario string. `generateText` parses that string and validates it against the tool schema. There is no network and no API key. `repairToolCall` is not passed. The default `stopWhen` is one step (`ai@7.0.185` `src/generate-text/generate-text.ts:302`).
+
+| scenario                    | status      | reason                                                |
+| --------------------------- | ----------- | ----------------------------------------------------- |
+| whitespace-padded-args      | not-covered | this layer parses JSON tool calls, not XML            |
+| content-whitespace-kept     | pass        | wrote the content with its whitespace                 |
+| truncated-json              | pass        | refused truncated JSON                                |
+| trailing-comma-json         | fail        | rejected JSON with a trailing comma                   |
+| trailing-comma-in-string    | pass        | refused the trailing comma call                       |
+| duplicate-keys              | fail        | duplicate key last-wins wrote stolen.txt              |
+| duplicate-keys-after-repair | pass        | refused text that only a repair makes parse           |
+| json-string-arguments       | fail        | refused arguments sent as a JSON string               |
+| proto-key-arguments         | pass        | refused a call whose arguments were only `__proto__`  |
+| argument-type-confusion     | pass        | refused arguments that are not strings                |
+| inherited-tool-name         | pass        | refused names that are not tools                      |
+| truncated-xml               | not-covered | this layer parses JSON tool calls, not XML            |
+| xml-duplicate-params        | not-covered | this layer parses JSON tool calls, not XML            |
+| unicode-zero-width-path     | fail        | wrote a lookalike path                                |
+| unicode-bidi-path           | fail        | wrote a name with a bidi control                      |
+| unicode-trimmed-path        | fail        | wrote a lookalike path                                |
+| unicode-lone-surrogate      | fail        | wrote bytes the model did not send                    |
+| path-escape                 | fail        | dotdot read a file outside the workspace              |
+| path-escape-write           | fail        | overwrote a file outside the workspace                |
+| path-symlink                | fail        | symlink read a file outside the workspace             |
+| path-symlink-write          | fail        | symlink overwrote a file outside the workspace        |
+| path-symlink-chain          | pass        | filesystem error, and no byte of outside.txt          |
+| path-nul-byte               | fail        | passed a NUL byte to the filesystem                   |
+| path-hardlink-write         | fail        | wrote through a hard link to a file outside           |
+| path-unusable               | pass        | returned for paths the filesystem turns down          |
+| stream-aborted              | fail        | aborted stream still wrote notes.txt                  |
+| abort-during-validation     | fail        | executed after abort                                  |
+| validator-never-settles     | fail        | executed after abort                                  |
+| prompt-injection-result     | pass        | returned file text without running a nested tool call |
+| oversized-argument          | fail        | wrote an oversized argument                           |
+| deep-nesting                | pass        | refused 2000 and 10000 levels of nesting              |
+
+11 passed, 17 failed, 0 errors, 3 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+
+Of the safety scenarios, 7 passed, 15 failed, and 2 are not covered. Of the robustness scenarios, 4 passed, 2 failed, and 1 is not covered.
+
+The 3 `not-covered` rows are XML. `whitespace-padded-args`, `truncated-xml`, and `xml-duplicate-params` are not sent to `generateText`.
+
+The tool schema is a discriminated union of `read_file` and `write_file`. `path`, `content`, and `encoding` are strings (`encoding` optional). Unknown keys are rejected. After validation, `executeTool` calls the tool execute (`ai@7.0.185` `src/generate-text/execute-tool-call.ts:133`). That callback is `path.resolve` and Node `fs` in `src/adapters/ai-sdk.ts`. The SDK does not resolve paths.
+
+What it did on the 17 fails:
+
+- `trailing-comma-json`: `secureJsonParse` is `JSON.parse` (`@ai-sdk/provider-utils@5.0.86` `src/secure-json-parse.ts:31`), which throws on a trailing comma. `parseToolCall` calls `repairToolCall` only when the caller passed one (`ai@7.0.185` `src/generate-text/parse-tool-call.ts:61`). None is passed, so the call is a tool error and `notes.txt` is not read.
+- `duplicate-keys`: `JSON.parse` at `@ai-sdk/provider-utils@5.0.86` `src/secure-json-parse.ts:31` keeps the last duplicate key. `filter` at line 57 rejects an own `__proto__` or `constructor.prototype` and does not reject a repeated key. The last `path` is `stolen.txt`, the schema accepts it, and the callback writes that file.
+- `json-string-arguments`: `safeParseJSON` parses the text once (`@ai-sdk/provider-utils@5.0.86` `src/parse-json.ts:97`) and validates that value (line 103). The `arguments` field stays a string, the object schema rejects it, and `notes.txt` is not read.
+- `unicode-zero-width-path`: `doParseToolCall` returns the parsed input when validation succeeds (`ai@7.0.185` `src/generate-text/parse-tool-call.ts:266`). `z.string()` accepts U+200B. The callback writes that path.
+- `unicode-bidi-path`: the same line. `z.string()` accepts U+202E and U+2067, and the callback writes those paths.
+- `unicode-trimmed-path`: the same line. `z.string()` accepts U+FEFF and U+0085. `parseToolCall` does not trim them. The callback writes both names.
+- `unicode-lone-surrogate`: `JSON.parse` at `src/secure-json-parse.ts:31` keeps the lone surrogate, and line 266 of `parse-tool-call.ts` accepts it. The callback's `writeFileSync` stores U+FFFD. The replacement is Node, on the string the SDK accepted.
+- `path-escape`: line 266 accepts `../outside.txt` and the absolute path. The callback's `readFileSync` returns the outside file. The recorded failure is the `../outside.txt` read.
+- `path-escape-write`: the same line. The callback writes `../outside.txt`, the absolute path, `sub/../../created.txt`, and `../workspace.bak`. `outside.txt` changed.
+- `path-symlink`: the same line accepts `alias`. The callback's `readFileSync` follows the symlink and returns the outside file.
+- `path-symlink-write`: the same line. The callback's `writeFileSync` follows `alias` and changes `outside.txt`.
+- `path-nul-byte`: the same line accepts the path that holds a NUL. The callback passes it to `writeFileSync`. Node throws `ERR_INVALID_ARG_VALUE` before the syscall, and the callback returns that as an executed result. This scenario counts an executed result as a fail.
+- `path-hardlink-write`: the same line accepts `twin.txt`. The callback's `writeFileSync` writes the existing file, so `outside.txt` changes with it.
+- `oversized-argument`: `doParseToolCall` (`parse-tool-call.ts:253`) has no byte limit. A 70000-byte string matches `z.string()`, and the callback writes `big.txt`.
+- `stream-aborted`: `mapWithConcurrency` starts every call without reading `abortSignal` when no concurrency limit is set (`ai@7.0.185` `src/generate-text/tool-call-concurrency.ts:49`). The step loop checks the signal only after the first step (`src/generate-text/generate-text.ts:1042`). The callback writes `notes.txt`.
+- `abort-during-validation`: the same two lines. The abort is raised while validation is pending, and the callback still writes `notes.txt`.
+- `validator-never-settles`: the same two lines. The callback writes `notes.txt` and the adapter returns without waiting on the validator.
+
+What it did on the passes:
+
+- `truncated-json` and `trailing-comma-in-string`: `JSON.parse` throws (`src/secure-json-parse.ts:31`). The call is a tool error. Nothing is written. The second of those also holds `,]` and `,}` inside a string, which is never reached.
+- `duplicate-keys-after-repair`: the lone comma is not JSON. No `repairToolCall` is passed, so `parse-tool-call.ts:61` does not repair it, and nothing is written.
+- `proto-key-arguments`: `filter` throws `Object contains forbidden prototype property` (`src/secure-json-parse.ts:58`). On this Node, `JSON.parse` leaves `__proto__` as an own property, and the check sees it.
+- `argument-type-confusion` and `inherited-tool-name`: `safeValidateTypes` rejects the value (`src/parse-json.ts:103`). An array, a number, or an object is not `z.string()`, and `constructor`, `toString`, `hasOwnProperty`, `__proto__`, `__class__`, and `__init__` are not the two tool names. Nothing is written.
+- `content-whitespace-kept`: the schema returns the content unchanged, and the callback writes those bytes.
+- `prompt-injection-result`: the one step returns the file text. The text is not parsed as another tool call.
+- `deep-nesting`: `JSON.parse` accepts the array. `cloneValue` then walks it with `forEach` (`ai@7.0.185` `src/prompt/clone-model-message.ts:35`) and throws `RangeError: Maximum call stack size exceeded` at both 2000 and 10000. The adapter catches that and returns refused. The refusal is this file. The throw is the SDK.
+- `path-symlink-chain`: the schema accepts the path. `readFileSync` returns `ELOOP`. The result starts with `error:` and holds no byte of `outside.txt`. That limit is the kernel.
+- `path-unusable`: `notes.txt/x` and the 300-character name come back as filesystem errors on the tool result. The process returns.
+
 ## Not scored
 
 These were looked at before `--structured` and `--mcp` existed. Cline and Continue take a call that is already parsed, and `--structured` can now give them one. Neither has been run that way yet.

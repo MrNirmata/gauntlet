@@ -69,10 +69,9 @@ The runner checks what `run` returns. A throw, a promise that does not settle wi
 
 The reference adapters understand two fixture shapes used by the built-in scenarios. XML is a root tag whose child elements are the arguments. JSON is `{"name":"tool","arguments":{...}}`. A real adapter can ignore both and parse whatever its agent emits. The scenario check only looks at the returned call and at files inside the sandbox.
 
-Two adapters are intentionally not in this tree yet. Open an issue before starting one.
+One adapter is intentionally not in this tree yet. Open an issue before starting one.
 
 - An XML tool-call parser, the Nano-Collective/nanocoder failure class.
-- An OpenAI or Anthropic function-call JSON layer.
 
 ## Black-box mode
 
