@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `gauntlet run --config <file>` runs the targets in a JSON file, one after another, and exits with the worst of their codes. `--json` is one object keyed by target name. `--sarif` is one file with one run per target, and `--junit` is one file with one suite per target. A relative baseline or adapter path in the file is resolved from the file's directory. `gauntlet scan` does not read the file.
 - SCOREBOARD.md scores mark3labs/mcp-filesystem-server v0.11.1, commit 5646396f50ba144b9dd1ca9d088db0ac08cab3f8.
 - SCOREBOARD.md is rerun on the 31 scenarios of main at 185318ac, on Linux with Node 22.23.4.
 - `gauntlet scan` reports `shutdown-orphans-descendants` when a process the server started is still running after the direct child has exited. A wrapper that does not exec (`sh -c`, `npx`) does this: the client reaps the wrapper and the server keeps the port. On Linux the scan reads that tree from `/proc` before shutdown, checks pid and start time after, and kills whatever survived. Other platforms are not covered.

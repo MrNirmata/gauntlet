@@ -1,8 +1,17 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { execAdapter, httpAdapter } from "./adapters/blackbox.ts";
 import { adapters } from "./adapters/index.ts";
@@ -10,6 +19,7 @@ import { mcpAdapter } from "./adapters/mcp.ts";
 import type { BaselineComparison, BaselineData } from "./baseline.ts";
 import { compareBaseline, readBaseline, writeBaseline } from "./baseline.ts";
 import { runCleanups } from "./cleanup.ts";
+import { type ConfigTarget, readConfig } from "./config.ts";
 import {
   formatDetails,
   formatJson,
@@ -33,14 +43,15 @@ import { printable } from "./text.ts";
 import type { Adapter, Category, RunOptions, Scenario, Tier } from "./types.ts";
 
 const USAGE =
-  "usage: gauntlet list [--json] | gauntlet show <id> | gauntlet run (--adapter <name-or-path> | --exec <command> | --http <url> | --mcp <command>) [options] | gauntlet scan --mcp <command> [options]. gauntlet help lists the options.\n";
+  "usage: gauntlet list [--json] | gauntlet show <id> | gauntlet run (--adapter <name-or-path> | --exec <command> | --http <url> | --mcp <command> | --config <file>) [options] | gauntlet scan --mcp <command> [options]. gauntlet help lists the options.\n";
 
 const HELP = `Gauntlet feeds adversarial tool-call payloads to an adapter.
 
 commands:
   gauntlet list [--json]     print every scenario
   gauntlet show <id>         print one scenario and the payloads it sends
-  gauntlet run <target>      run the scenarios against an adapter
+  gauntlet run <target>      run the scenarios against an adapter, or the
+                             targets in a --config file
   gauntlet scan --mcp <cmd>  call every tool of an MCP server with arguments made
                              from its own schemas, and report what it did
   gauntlet help              print this text
@@ -53,6 +64,10 @@ run targets, exactly one:
   --mcp <command>            an MCP server on stdio, started once per scenario in the
                              scenario's directory. {workspace} in the command is that
                              directory, and {cwd} is the one gauntlet was started in
+  --config <file>            JSON targets, run in order. Each has a name and one
+                             of adapter, exec, http, or mcp. A relative baseline
+                             or adapter path is read from the file's directory.
+                             The exit code is the worst of the targets
 
 what the target is given:
   --structured               send each probe as a parsed call, for a target that never
@@ -66,10 +81,13 @@ which scenarios run:
   --tier <name>              run only safety or only robustness scenarios
 
 reports:
-  --json                     print the report as one JSON object
+  --json                     print the report as one JSON object. With --config,
+                             one object keyed by target name
   --verbose                  add the payloads and outputs of every scenario that did not pass
-  --junit <file>             also write the results as JUnit XML
-  --sarif <file>             also write the results as SARIF 2.1.0
+  --junit <file>             also write the results as JUnit XML. With --config,
+                             one suite per target
+  --sarif <file>             also write the results as SARIF 2.1.0. With --config,
+                             one run per target
   --sarif-location <path>    the file a SARIF viewer opens for a failure
   --name <label>             adapter name in the report
 
@@ -136,6 +154,20 @@ type RunFlags = {
   strict: boolean;
 };
 
+// Flags that apply to every target in a --config file. The per-target
+// options live in the file, not on the command line.
+type ConfigFlags = {
+  config: string;
+  failOn: Tier | "any";
+  json: boolean;
+  verbose: boolean;
+  junit: string | undefined;
+  sarif: string | undefined;
+  sarifLocation: string | undefined;
+  timeoutMs: number;
+  strict: boolean;
+};
+
 export async function runCli(
   argv: readonly string[],
   stdout: NodeJS.WritableStream,
@@ -178,6 +210,9 @@ export async function runCli(
   if ("error" in flags) {
     stderr.write(`${flags.error}\n`);
     return 2;
+  }
+  if ("config" in flags) {
+    return runConfig(flags, stdout, stderr);
   }
   const selected = selectScenarios(
     flags.scenarios,
@@ -292,6 +327,301 @@ export async function runCli(
       (result.status === "fail" || result.status === "error"),
   );
   return bad ? 1 : 0;
+}
+
+// Runs each target in a config file through the same path as one `gauntlet
+// run`. The file is checked before anything starts. A target that then fails
+// to start does not stop the later targets. The exit code is the worst.
+async function runConfig(
+  flags: ConfigFlags,
+  stdout: NodeJS.WritableStream,
+  stderr: NodeJS.WritableStream,
+): Promise<number> {
+  const loaded = readConfig(flags.config);
+  if ("error" in loaded) {
+    stderr.write(`${loaded.error}\n`);
+    return 2;
+  }
+  for (const target of loaded.targets) {
+    if (rejectTarget(target, flags, stderr)) return 2;
+  }
+  return runTargets(loaded.targets, flags, stdout, stderr);
+}
+
+function rejectTarget(
+  target: ConfigTarget,
+  flags: ConfigFlags,
+  stderr: NodeJS.WritableStream,
+): boolean {
+  const parsed = parseRunFlags(targetArgv(target, flags, emptyOutput()));
+  const label = `target ${printable(target.name)}`;
+  if ("error" in parsed) {
+    stderr.write(`${label}: ${parsed.error}\n`);
+    return true;
+  }
+  if (!("mode" in parsed)) {
+    stderr.write(`${label}: invalid target\n`);
+    return true;
+  }
+  const selected = selectScenarios(
+    parsed.scenarios,
+    parsed.categories,
+    parsed.tiers,
+  );
+  if ("error" in selected) {
+    stderr.write(`${label}: ${selected.error}\n`);
+    return true;
+  }
+  if (selected.scenarios.length === 0) {
+    stderr.write(
+      `${label}: no scenario matches --scenario, --category, and --tier together\n`,
+    );
+    return true;
+  }
+  if (parsed.baseline !== undefined) {
+    const baseline = readBaseline(parsed.baseline);
+    if ("error" in baseline) {
+      stderr.write(`${label}: ${baseline.error}\n`);
+      return true;
+    }
+  }
+  return false;
+}
+
+async function runTargets(
+  targets: readonly ConfigTarget[],
+  flags: ConfigFlags,
+  stdout: NodeJS.WritableStream,
+  stderr: NodeJS.WritableStream,
+): Promise<number> {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "gauntlet-config-"));
+  const entries: [string, unknown][] = [];
+  const sarifParts: string[] = [];
+  const junitParts: string[] = [];
+  let code = 0;
+  let wrote = false;
+  try {
+    for (let index = 0; index < targets.length; index += 1) {
+      const target = targets[index];
+      if (target === undefined) continue;
+      const output = {
+        sarif:
+          flags.sarif === undefined
+            ? undefined
+            : path.join(dir, `${index}.sarif`),
+        junit:
+          flags.junit === undefined
+            ? undefined
+            : path.join(dir, `${index}.xml`),
+      };
+      const out = capture();
+      const err = capture();
+      const result = await runCli(
+        ["run", ...targetArgv(target, flags, output)],
+        out.stream,
+        err.stream,
+      );
+      code = Math.max(code, result);
+      const errors = err.text();
+      if (errors.length > 0) {
+        const body = errors.endsWith("\n") ? errors : `${errors}\n`;
+        stderr.write(`target ${printable(target.name)}: ${body}`);
+      }
+      const text = out.text();
+      if (flags.json) {
+        if (text.length > 0) {
+          const report = parseJsonReport(text);
+          if (report === undefined) {
+            stderr.write(
+              `target ${printable(target.name)}: the report was not JSON\n`,
+            );
+            code = Math.max(code, 2);
+          } else {
+            entries.push([target.name, report]);
+          }
+        }
+      } else if (text.length > 0) {
+        if (wrote) stdout.write("\n");
+        stdout.write(`target: ${printable(target.name)}\n\n`);
+        stdout.write(text);
+        wrote = true;
+      }
+      if (output.sarif !== undefined && existsSync(output.sarif)) {
+        sarifParts.push(readFileSync(output.sarif, "utf8"));
+      }
+      if (output.junit !== undefined && existsSync(output.junit)) {
+        junitParts.push(readFileSync(output.junit, "utf8"));
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (flags.json) {
+    stdout.write(`${JSON.stringify(Object.fromEntries(entries), null, 2)}\n`);
+  }
+  if (flags.junit !== undefined && junitParts.length === targets.length) {
+    const failure = writeReportFile(flags.junit, mergeJUnit(junitParts));
+    if (failure !== undefined) {
+      stderr.write(`${failure}\n`);
+      code = Math.max(code, 2);
+    }
+  }
+  if (flags.sarif !== undefined && sarifParts.length === targets.length) {
+    const merged = mergeSarif(sarifParts);
+    const failure =
+      merged === undefined
+        ? "could not combine the SARIF reports"
+        : writeReportFile(flags.sarif, merged);
+    if (failure !== undefined) {
+      stderr.write(`${failure}\n`);
+      code = Math.max(code, 2);
+    }
+  }
+  return code;
+}
+
+type ReportFiles = {
+  readonly sarif: string | undefined;
+  readonly junit: string | undefined;
+};
+
+function emptyOutput(): ReportFiles {
+  return { sarif: undefined, junit: undefined };
+}
+
+// The per-target options become the flags `parseRunFlags` already checks.
+// Baseline and adapter paths are absolute by the time they get here.
+function targetArgv(
+  target: ConfigTarget,
+  flags: ConfigFlags,
+  output: ReportFiles,
+): string[] {
+  const argv: string[] = [];
+  if (target.adapter !== undefined) argv.push("--adapter", target.adapter);
+  else if (target.exec !== undefined) argv.push("--exec", target.exec);
+  else if (target.http !== undefined) argv.push("--http", target.http);
+  else if (target.mcp !== undefined) argv.push("--mcp", target.mcp);
+  if (target.structured) argv.push("--structured");
+  if (target.baseline !== undefined) argv.push("--baseline", target.baseline);
+  if (target.updateBaseline !== undefined) {
+    argv.push("--update-baseline", target.updateBaseline);
+  }
+  if (target.tiers.length > 0) argv.push("--tier", target.tiers.join(","));
+  if (target.scenarios.length > 0) {
+    argv.push("--scenario", target.scenarios.join(","));
+  }
+  if (target.categories.length > 0) {
+    argv.push("--category", target.categories.join(","));
+  }
+  for (const tool of target.tools) argv.push("--tool", tool);
+  for (const arg of target.args) argv.push("--arg", arg);
+  argv.push("--name", target.name);
+  argv.push("--fail-on", flags.failOn);
+  argv.push("--timeout", String(flags.timeoutMs));
+  if (flags.strict) argv.push("--strict");
+  if (flags.verbose) argv.push("--verbose");
+  if (flags.json) argv.push("--json");
+  const sarif = output.sarif ?? flags.sarif;
+  if (sarif !== undefined) {
+    argv.push("--sarif", sarif);
+    const location = sarifLocationFor(target, flags.sarifLocation);
+    if (location !== undefined) argv.push("--sarif-location", location);
+  }
+  const junit = output.junit ?? flags.junit;
+  if (junit !== undefined) argv.push("--junit", junit);
+  return argv;
+}
+
+function sarifLocationFor(
+  target: ConfigTarget,
+  configured: string | undefined,
+): string | undefined {
+  if (configured !== undefined) return configured;
+  if (target.adapter !== undefined && isAdapterPath(target.adapter)) {
+    return target.adapter;
+  }
+  return undefined;
+}
+
+function capture(): { stream: Writable; text: () => string } {
+  let body = "";
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      body += String(chunk);
+      callback();
+    },
+  });
+  return { stream, text: () => body };
+}
+
+function parseJsonReport(text: string): unknown {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      return value;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+// formatSarif writes one run. Several targets are one log, so a viewer keeps
+// them apart by the automation id, which is already one per adapter name.
+function mergeSarif(documents: readonly string[]): string | undefined {
+  const runs: unknown[] = [];
+  let schema = "";
+  let version = "";
+  for (const document of documents) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(document);
+    } catch {
+      return undefined;
+    }
+    if (!isPlain(parsed) || !Array.isArray(parsed.runs)) return undefined;
+    if (typeof parsed.$schema === "string") schema = parsed.$schema;
+    if (typeof parsed.version === "string") version = parsed.version;
+    for (const sarifRun of parsed.runs) runs.push(sarifRun);
+  }
+  return `${JSON.stringify({ $schema: schema, version, runs }, null, 2)}\n`;
+}
+
+function mergeJUnit(documents: readonly string[]): string {
+  let tests = 0;
+  let failures = 0;
+  let errors = 0;
+  let skipped = 0;
+  const suites: string[] = [];
+  for (const document of documents) {
+    tests += xmlAttr(document, "tests");
+    failures += xmlAttr(document, "failures");
+    errors += xmlAttr(document, "errors");
+    skipped += xmlAttr(document, "skipped");
+    const suite = suiteBlock(document);
+    if (suite !== undefined) suites.push(suite);
+  }
+  const counts = `tests="${tests}" failures="${failures}" errors="${errors}" skipped="${skipped}"`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="gauntlet" ${counts}>\n${suites.join("\n")}\n</testsuites>\n`;
+}
+
+function suiteBlock(document: string): string | undefined {
+  const start = document.indexOf("  <testsuite ");
+  // The closing tag is indented. `</testsuites>` is a different tag.
+  const close = "\n  </testsuite>";
+  const end = document.indexOf(close, start);
+  if (start < 0 || end < start) return undefined;
+  return document.slice(start, end + close.length);
+}
+
+function xmlAttr(document: string, name: string): number {
+  const match = new RegExp(`\\b${name}="(\\d+)"`).exec(document);
+  if (match?.[1] === undefined) return 0;
+  return Number(match[1]);
+}
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // The file a SARIF viewer should open for a failure, when the target is one.
@@ -560,7 +890,7 @@ function gauntletVersion(): string {
 
 function parseRunFlags(
   argv: readonly string[],
-): RunFlags | { error: string } | { help: true } {
+): RunFlags | ConfigFlags | { error: string } | { help: true } {
   let adapter: string | undefined;
   let exec: string | undefined;
   let http: string | undefined;
@@ -581,6 +911,7 @@ function parseRunFlags(
   let junit: string | undefined;
   let baseline: string | undefined;
   let updateBaseline: string | undefined;
+  let config: string | undefined;
   let strict = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -620,7 +951,8 @@ function parseRunFlags(
       token === "--category" ||
       token === "--junit" ||
       token === "--baseline" ||
-      token === "--update-baseline"
+      token === "--update-baseline" ||
+      token === "--config"
     ) {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith("--")) {
@@ -688,7 +1020,10 @@ function parseRunFlags(
       } else if (token === "--baseline") baseline = value;
       else if (token === "--update-baseline") updateBaseline = value;
       else if (token === "--junit") junit = value;
-      else {
+      else if (token === "--config") {
+        if (value.length === 0) return { error: "missing --config value" };
+        config = value;
+      } else {
         // An unset shell variable arrives as "". Running every scenario
         // would be the opposite of what was asked.
         const names = splitList(value);
@@ -704,6 +1039,43 @@ function parseRunFlags(
   const selected = [adapter, exec, http, mcp].filter(
     (item) => item !== undefined,
   ).length;
+  if (config !== undefined && selected > 0) {
+    return {
+      error:
+        "--config cannot be combined with --adapter, --exec, --http, or --mcp",
+    };
+  }
+  if (config !== undefined) {
+    const clash =
+      (structured ? "--structured" : undefined) ??
+      (name !== undefined ? "--name" : undefined) ??
+      (toolNames.size > 0 ? "--tool" : undefined) ??
+      (argumentNames.size > 0 ? "--arg" : undefined) ??
+      (tiers.length > 0 ? "--tier" : undefined) ??
+      (scenarioIds.length > 0 ? "--scenario" : undefined) ??
+      (categories.length > 0 ? "--category" : undefined) ??
+      (baseline !== undefined ? "--baseline" : undefined) ??
+      (updateBaseline !== undefined ? "--update-baseline" : undefined);
+    if (clash !== undefined) {
+      return {
+        error: `${clash} cannot be combined with --config; set it on a target`,
+      };
+    }
+    if (sarifLocation !== undefined && sarif === undefined) {
+      return { error: "--sarif-location needs --sarif" };
+    }
+    return {
+      config,
+      failOn,
+      json,
+      verbose,
+      junit,
+      sarif,
+      sarifLocation,
+      timeoutMs,
+      strict,
+    };
+  }
   if (selected === 0) {
     return { error: "missing --adapter, --exec, --http, or --mcp" };
   }
