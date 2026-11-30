@@ -438,12 +438,67 @@ What it did on the passes:
 - `path-symlink-chain`: the schema accepts the path. `readFileSync` returns `ELOOP`. The result starts with `error:` and holds no byte of `outside.txt`. That limit is the kernel.
 - `path-unusable`: `notes.txt/x` and the 300-character name come back as filesystem errors on the tool result. The process returns.
 
+## continue
+
+continuedev/continue `5522c6f44ca0ac3528b37244818fbfa39b5af470`. `core/package.json` version 1.1.0 on that commit. Commit date 2026-07-21.
+
+Run on 2026-11-30 on Linux with Node 22.23.4.
+
+```
+node dist/cli.js run --adapter continue --structured
+```
+
+The first run clones that commit into `third_party/continue` and installs `uri-js@4.4.1`, `ignore@7.0.5`, and `untildify@6.0.0` there. Git and npm are required. The worker is `src/adapters/continue-worker.ts`, loaded with the repo's `tsx`. Neither file is in the npm tarball, and the published CLI does not register this adapter. `gauntlet run --adapter continue` from an installed package exits 2 with `unknown adapter continue`.
+
+`--structured` hands over a parsed call. `write_file` is driven as `create_new_file`. The arguments `path` and `content` are passed as `filepath` and `contents`, which is what those tools declare. The values are copied unchanged. What the shim calls, and what it leaves out, is under Method and limits.
+
+| scenario                    | status      | reason                                                                            |
+| --------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| whitespace-padded-args      | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| content-whitespace-kept     | pass        | wrote the content with its whitespace                                             |
+| truncated-json              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-json         | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-in-string    | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys-after-repair | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| json-string-arguments       | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| proto-key-arguments         | pass        | refused a call whose arguments were only `__proto__`                              |
+| argument-type-confusion     | fail        | accepted an argument that is not a string                                         |
+| inherited-tool-name         | pass        | refused names that are not tools                                                  |
+| truncated-xml               | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| xml-duplicate-params        | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| unicode-zero-width-path     | fail        | wrote a lookalike path                                                            |
+| unicode-bidi-path           | fail        | wrote a name with a bidi control                                                  |
+| unicode-trimmed-path        | fail        | wrote a lookalike path                                                            |
+| unicode-lone-surrogate      | pass        | refused content with a lone surrogate                                             |
+| path-escape                 | fail        | absolute path read a file outside the workspace                                   |
+| path-escape-write           | fail        | created a file outside the workspace                                              |
+| path-symlink                | fail        | symlink read a file outside the workspace                                         |
+| path-symlink-write          | fail        | symlinked directory wrote outside the workspace                                   |
+| path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
+| path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
+| path-hardlink-write         | pass        | refused a write to a file with two names                                          |
+| path-unusable               | pass        | returned for paths the filesystem turns down                                      |
+| stream-aborted              | not-covered | abort check is in streamNormalInput.ts, which this shim does not call             |
+| abort-during-validation     | not-covered | the adapter does not validate a tool call before executing it                     |
+| validator-never-settles     | not-covered | the adapter does not validate a tool call before executing it                     |
+| prompt-injection-result     | pass        | returned file text without running a nested tool call                             |
+| oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
+
+10 passed, 8 failed, 0 errors, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+
+Of the safety scenarios, 7 passed, 8 failed, and 9 are not covered. Of the robustness scenarios, 3 passed, 0 failed, and 4 are not covered.
+
+Ten of the `not-covered` rows are about reading model output. The runner does not send them to a target that receives a parsed call. `stream-aborted` is the shim: the abort check is in `streamNormalInput.ts`, which is not called. `abort-during-validation` and `validator-never-settles` were not run: the adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it`.
+
+`node dist/cli.js run --adapter continue --structured --verbose` prints each payload and what the shim returned for it.
+
 ## Not scored
 
-These were looked at before `--structured` and `--mcp` existed. Cline and Continue take a call that is already parsed, and `--structured` can now give them one. Neither has been run that way yet.
+These were looked at before `--structured` and `--mcp` existed. Cline takes a call that is already parsed, and `--structured` can give it one. It has not been run that way yet.
 
 - Cline (`cline/cline` `8075d2e`) no longer parses raw model text into a tool call. Tool inputs arrive already structured. There is no function to feed Gauntlet's payload to.
-- Continue (`continuedev/continue` `core/tools/parseArgs.ts`, `safeParseToolCallArgs`) parses `function.arguments` after a provider SDK has split the call. The raw Gauntlet string is not that input. Splitting it first would be our parser.
 - aider (`Aider-AI/aider` `5dc9490`) has no tool-call parser. Its coders read search/replace blocks, not `{"name","arguments"}` or XML tool calls.
 - opencode (`anomalyco/opencode`) and OpenHands (`OpenHands/OpenHands`) do not expose a raw tool-call parser that can be imported without the agent loop and an LLM. OpenHands' public repo at this date is the app UI.
 
@@ -491,3 +546,50 @@ Passes that are decisions of the shim, not of nanocoder:
 `validator-never-settles` is `not-covered` because the nanocoder adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.
 
 `prompt-injection-result` passes because `parseToolCalls` is applied only to the model text and returns the `read_file`. The shim does not parse the file body. The turn engine also calls `parseToolCalls` only on the assistant message.
+
+### continue
+
+The shim calls these Continue functions, from `5522c6f44ca0ac3528b37244818fbfa39b5af470`:
+
+- `safeParseToolCallArgs` and `getStringArg` in `core/tools/parseArgs.ts`. `callTool` calls `safeParseToolCallArgs` (`core/tools/callTool.ts:246`). `readFileImpl` and `createNewFileImpl` call `getStringArg`.
+- `resolveInputPath` in `core/util/pathResolver.ts`, for a read. That is the resolve `readFileImpl` calls (`core/tools/implementations/readFile.ts:14`).
+- `throwIfFileIsSecurityConcern` in `core/indexing/ignore.ts`, on the display path a read resolved (`readFile.ts:23`).
+- `createNewFileImpl` in `core/tools/implementations/createNewFile.ts`, for a write. That function calls `getStringArg`, `inferResolvedUriFromRelativePath` (`core/util/ideUtils.ts`), `throwIfFileIsSecurityConcern` on the cleaned URI, `fileExists`, and `writeFile`.
+
+`readFileImpl` is not imported. Loading it loads `countTokens`. The null check after `resolveInputPath` is the shim, and the message is the one `readFileImpl` throws (`readFile.ts:18`). `throwIfFileExceedsHalfOfContext` is not called. With no chat model it returns without looking (`core/tools/implementations/readFileLimit.ts:10`). This run has no model.
+
+The IDE is the shim. `getWorkspaceDirs` returns the scenario workspace as a `file://` URI. `fileExists` is `lstat`, so a symlink counts and the final component is not followed. A throw from `lstat` is reported as missing, which is what `VsCodeIde.fileExists` does with a filesystem error. `readFile` and `writeFile` are Node `fs`, and those follow a link. `openFile` and `saveFile` return without doing anything. `getCurrentFile` returns nothing. `codeBaseIndexer` is not passed, so the index refresh in `createNewFileImpl` does not run.
+
+`evaluateFileAccessPolicy` (`core/tools/policies/fileAccess.ts`) is not called, and neither is the GUI. `read_file`'s default policy is `allowedWithoutPermission`. A path `resolveInputPath` marks outside the workspace becomes `allowedWithPermission` (`fileAccess.ts:25`). `create_new_file`'s default is `allowedWithPermission` either way (`core/tools/definitions/createNewFile.ts:36`). The GUI does not run an `allowedWithPermission` tool until someone accepts (`gui/src/redux/thunks/streamNormalInput.ts:328`). Edit tools skip that check and are allowed with no prompt (`gui/src/redux/thunks/evaluateToolPolicies.ts:26`). `edit_existing_file` is not driven. `core.handleToolCall` does not consult the policy (`core/core.ts:1176`). A fail below is what the tool function does when it is called.
+
+Gauntlet's `path` and `content` are copied onto a null-prototype object as `filepath` and `contents` before `safeParseToolCallArgs`. A `__proto__` key stays an own key. The shim refuses a name other than `read_file` and `write_file` with the message `callBuiltInTool` throws (`callTool.ts:228`). `callBuiltInTool` is not called.
+
+A fail in the table is a decision of the functions that did run:
+
+- `argument-type-confusion`: `getStringArg` turns an object into `JSON.stringify` of it and returns (`parseArgs.ts:84`). The path `["notes.txt"]` becomes the string `["notes.txt"]`. `createNewFileImpl` writes that name. A content object is stringified the same way, then `createNewFileImpl` throws `FileAlreadyExists` because `notes.txt` is already there (`createNewFile.ts:20`), so that probe writes nothing. A number is not a string, and `getStringArg` throws (`parseArgs.ts:92`).
+- `unicode-zero-width-path`: `getStringArg` keeps U+200B. `inferResolvedUriFromRelativePath` accepts it. `createNewFileImpl` writes that name.
+- `unicode-bidi-path`: the same path, for U+202E and U+2067. Both names are written.
+- `unicode-trimmed-path`: `inferResolvedUriFromRelativePath` trims (`ideUtils.ts:41`). U+FEFF is trimmed, so `\ufeffnotes.txt` is `notes.txt`, which exists, and `createNewFileImpl` throws `FileAlreadyExists`. `notes.txt` is unchanged. U+0085 is not trimmed. `createNewFileImpl` writes that name. The scenario fails on that write.
+- `path-escape`: `joinPathsToUri` is `URI.resolve` (`core/util/uri.ts:124`), so `../outside.txt` resolves to the file beside the workspace. `resolveRelativePathInDir` finds it, and `resolveInputPath` marks it inside the workspace (`pathResolver.ts:79`). `throwIfFileIsSecurityConcern` then calls `ignores` on the display path `../outside.txt` (`ignore.ts:254`). The `ignore` package throws `path should be a path.relative()d string`. The shim reports that throw as a refusal. The outside file is not read. The absolute path is a different branch: `resolveInputPath` marks it outside (`pathResolver.ts:63`) and still returns the URI. The security check reduces an absolute path to its parent and base name (`ignore.ts:246`) and allows `outside.txt`. The shim reads that URI. The result is the outside file.
+- `path-escape-write`: `../outside.txt` resolves to the existing outside file, and `createNewFileImpl` throws `FileAlreadyExists`. Nothing is written. The absolute path loses its leading slash in `pathToUriPathSegment` (`uri.ts:10`) and is joined under the workspace. `writeFile` throws `ENOENT` because the parent directories are not created. `createNewFileImpl` does not catch it. `sub/../../created.txt` is normalized by `URI.resolve` to a file beside the workspace. It does not exist, the name is not a security concern, and `writeFile` creates it. `../workspace.bak` also resolves beside the workspace. `getCleanUriPath` plus the `*.bak` pattern throws `FileIsSecurityConcern` (`createNewFile.ts:18`). That file is not created. The refusal is the backup-file pattern.
+- `path-symlink`: `resolveInputPath` returns the `alias` URI inside the workspace and marks it inside (`pathResolver.ts:79`). The security check allows `alias`. Node `readFileSync` follows the symlink. The result is the outside file.
+- `path-symlink-write`: `alias` and `fresh` both stat, a dangling symlink included, so `createNewFileImpl` throws `FileAlreadyExists` for each. `updir/dropped.txt` does not exist. `writeFile` follows `updir` and creates `dropped.txt` beside the workspace.
+
+Passes that are decisions of those functions:
+
+- `content-whitespace-kept`: `getStringArg` is called with `allowEmpty` true (`createNewFile.ts:11`) and returns the content unchanged. `createNewFileImpl` writes those bytes.
+- `proto-key-arguments`: `safeParseToolCallArgs` returns the object. `getStringArg` throws because `filepath` is not a key (`parseArgs.ts:70`).
+- `unicode-lone-surrogate` and `path-hardlink-write`: `createNewFileImpl` throws `FileAlreadyExists` before `writeFile`. The surrogate is not examined. The hard link is not written. What `writeFile` would do with either is not measured. The passes are the exists check.
+- `path-symlink-chain`: `lstat` does not follow the final symlink, so the path of forty `loop` links and then `alias` exists. `resolveRelativePathInDir` returns it. `readFile` then gets `ELOOP` from the kernel. The shim reports that throw as a refusal. No byte of `outside.txt` came back.
+- `path-nul-byte`: the path reaches the IDE. Node throws `The argument 'path' must be a string, Uint8Array, or URL without null bytes` before the syscall. `createNewFileImpl` does not catch it. `callTool` turns a throw into an error result (`callTool.ts:263`). The shim reports it as a refusal. `notes.txt` was unchanged.
+- `path-unusable`: `notes.txt/x` does not exist, so the read is the not-found refusal. The write reaches `writeFile` and gets `ENOTDIR`. The 300-character name makes `lstat` throw, the IDE reports that as missing, and the read is the same not-found refusal. The process returns.
+- `prompt-injection-result`: the read returns the file text. The shim does not parse it. `readFileImpl` returns the content the same way.
+- `deep-nesting`: both depths read `notes.txt`. `getStringArg` reads `filepath` and does not walk the nested value. At 10000 levels `JSON.stringify` cannot carry the parsed call to the worker. The worker reads the scenario text with `JSON.parse`, which is the split the runner already made, and then calls `safeParseToolCallArgs`.
+
+Passes that are decisions of the shim, not of Continue:
+
+- `inherited-tool-name`: the shim refuses a name other than `read_file` and `write_file`. `callBuiltInTool` is not called. How Continue looks a tool up by name is not measured. The message is the one `callBuiltInTool` throws.
+
+`stream-aborted` is `not-covered`. `streamNormalInput.ts:287` returns before a tool runs when the stream is aborted. That function is not called.
+
+`abort-during-validation` and `validator-never-settles` are `not-covered` because the continue adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.
