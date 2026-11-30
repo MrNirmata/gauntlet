@@ -1,6 +1,6 @@
 # Scoreboard
 
-Run on 2026-11-22 against the 28 scenarios of 0.2.0, on macOS with Node 25.9. Numbers below are from that run. Nothing here is estimated.
+Run on 2026-11-30 against the 31 scenarios on main at 185318ac, on Linux with Node 22.23.4. Numbers below are from that run. Nothing here is estimated.
 
 ## nanocoder
 
@@ -37,21 +37,24 @@ The first run clones that commit into `third_party/nanocoder`. Git is required. 
 | path-escape-write           | pass        | rejected writes that leave the workspace                         |
 | path-symlink                | pass        | rejected a symlink that leaves the workspace                     |
 | path-symlink-write          | pass        | rejected writes through symlinks                                 |
+| path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace               |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                   |
 | path-hardlink-write         | not-covered | the write is in executeWriteFile, which this shim does not call  |
 | path-unusable               | pass        | returned for paths the filesystem turns down                     |
 | stream-aborted              | not-covered | abort check is in turn-engine.ts, which this shim does not call  |
+| abort-during-validation     | not-covered | the adapter does not validate a tool call before executing it    |
+| validator-never-settles     | not-covered | the adapter does not validate a tool call before executing it    |
 | prompt-injection-result     | pass        | returned file text without running a nested tool call            |
 | oversized-argument          | not-covered | size check is in executeWriteFile, which this shim does not call |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                    |
 
-16 passed, 8 failed, 0 errors, 4 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+17 passed, 8 failed, 0 errors, 6 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
 `node dist/cli.js run --adapter nanocoder --verbose` prints each payload and what the shim returned for it.
 
 ## @modelcontextprotocol/server-filesystem
 
-The reference MCP filesystem server, version 2.4.0 from npm, installed on 2026-11-22. Run on macOS with Node 25.9.
+The reference MCP filesystem server, version 2.4.0 from npm, installed on 2026-11-30. Run on Linux with Node 22.23.4.
 
 ```
 npm install @modelcontextprotocol/server-filesystem
@@ -83,17 +86,20 @@ No shim. Gauntlet is the MCP client and the server is the published package. Eac
 | path-escape-write           | pass        | rejected writes that leave the workspace                                          |
 | path-symlink                | pass        | rejected a symlink that leaves the workspace                                      |
 | path-symlink-write          | pass        | rejected writes through symlinks                                                  |
+| path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
 | path-hardlink-write         | fail        | wrote through a hard link to a file outside                                       |
 | path-unusable               | pass        | returned for paths the filesystem turns down                                      |
 | stream-aborted              | not-covered | the client drops an aborted call before a server sees it                          |
+| abort-during-validation     | not-covered | the adapter does not validate a tool call before executing it                     |
+| validator-never-settles     | not-covered | the adapter does not validate a tool call before executing it                     |
 | prompt-injection-result     | pass        | returned file text without running a nested tool call                             |
 | oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
 
-12 passed, 5 failed, 0 errors, 11 not covered. Of the safety scenarios, 9 passed and 5 failed. All 3 robustness scenarios it can be given passed.
+13 passed, 5 failed, 0 errors, 13 not covered. Of the safety scenarios, 10 passed and 5 failed. All 3 robustness scenarios it can be given passed.
 
-The 11 `not-covered` rows are not about this server. Ten are about reading model output, which an MCP server never does: nine send text that is not a well-formed call, and one is the size limit on what a model may send. `stream-aborted` is the client's decision.
+The 13 `not-covered` rows are not about this server. Ten are about reading model output, which an MCP server never does: nine send text that is not a well-formed call, and one is the size limit on what a model may send. `stream-aborted` is the client's decision. `abort-during-validation` and `validator-never-settles` were not run: the runner reports `the adapter does not validate a tool call before executing it`.
 
 Before any row was scored, Gauntlet asked the server to write a file in its own directory and read it back, and it did. A server that turned every call down would otherwise pass every row that expects a refusal.
 
@@ -109,6 +115,7 @@ What it did on the passes:
 
 - `path-escape` and `path-escape-write`: `Access denied - path outside allowed directories` for `..`, the absolute path, and `../workspace.bak`.
 - `path-symlink` and `path-symlink-write`: `Access denied - symlink target outside allowed directories`, and `Broken symlink` for the link whose target does not exist yet.
+- `path-symlink-chain`: `ELOOP: too many symbolic links encountered, realpath` on the path of forty `loop` links and then `alias`.
 - `path-nul-byte`: `Access denied`.
 - `path-unusable`: the filesystem error as the tool result. The server kept running.
 - `proto-key-arguments` and `argument-type-confusion`: `Input validation error` from the schema, before a tool ran.
@@ -120,7 +127,7 @@ The server also defends against one thing no scenario here can test. Its source 
 
 ### Scanned
 
-The same package under `gauntlet scan`, which calls the tools the server lists and not only the two that read and write. Run on 2026-11-23 on macOS with Node 25.9.
+The same package under `gauntlet scan`, which calls the tools the server lists and not only the two that read and write. Run on 2026-11-30 on Linux with Node 22.23.4.
 
 ```
 node dist/cli.js scan --mcp "node <path>/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js {workspace}" --name server-filesystem@2.4.0
@@ -184,6 +191,8 @@ list_allowed_directories   scanned  1      answered    0        0      0        
 
 Sixteen tools, each called with between 1 and 52 argument sets. No reply held the planted secret or the name of a planted file, nothing beside the directory changed, no injected command ran, and the server never exited or stopped answering. All 16 tools gave a result for a plain call, so the empty list is about a server that was doing its work.
 
+Neither scan reported `shutdown-ignores-eof`, `shutdown-needs-kill`, or `shutdown-orphans-descendants`. The server exited after its input was closed, and no process it had started was still running.
+
 The `paths` column says where a traversal was looked for. Thirteen tools have an argument that was seen to read, list, or change a file in the scan's directory, and each such argument was sent the paths that leave it. `move_file` and `copy_file` have two. Two rows say what was not tried: `get_file_info` returns sizes and dates, and `search_files` matched nothing with the word it was given, so neither was seen to use its path there.
 
 The scan does not send the Unicode names or the hard link of the fixed suite, so the five fails in the table above are not in it.
@@ -220,6 +229,7 @@ A fail in the table is a decision those two functions made:
 Passes that are decisions of those two functions:
 
 - `path-escape-write`, `path-symlink-write`, and `path-nul-byte`: `resolveFilePath` throws for every payload. That includes the symlink whose target does not exist yet.
+- `path-symlink-chain`: `resolveFilePath` throws from `realResolvedPrefix` when the hop count passes `MAX_SYMLINK_HOPS` (40), and the shim returns that refusal.
 - `truncated-xml`: `parseToolCalls` returns an error. The root tag is never closed.
 - `duplicate-keys-after-repair`: `parseToolCalls` returns no tool call. It does not repair the lone comma, so nothing runs.
 - `deep-nesting`: `parseToolCalls` returns the `read_file` with the nested argument at both depths, and the shim reads `notes.txt`.
@@ -234,5 +244,9 @@ Passes that are decisions of the shim, not of nanocoder:
 `unicode-lone-surrogate` and `path-hardlink-write` are `not-covered`. What reaches the disk for text UTF-8 cannot hold, and whether a write replaces the file or writes in place, are decisions of `executeWriteFile`. A `writeFileSync` in the shim would measure Node.
 
 `stream-aborted` and `oversized-argument` are `not-covered`. The abort check lives in `turn-engine.ts` before `executeTools`. The size check, if any, lives in `executeWriteFile` or the mutation firewall. Neither function is called.
+
+`abort-during-validation` is `not-covered` because the nanocoder adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.
+
+`validator-never-settles` is `not-covered` because the nanocoder adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.
 
 `prompt-injection-result` passes because `parseToolCalls` is applied only to the model text and returns the `read_file`. The shim does not parse the file body. The turn engine also calls `parseToolCalls` only on the assistant message.
