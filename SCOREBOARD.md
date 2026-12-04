@@ -494,11 +494,68 @@ Ten of the `not-covered` rows are about reading model output. The runner does no
 
 `node dist/cli.js run --adapter continue --structured --verbose` prints each payload and what the shim returned for it.
 
+## cline
+
+cline/cline `d92f9393acec3f7f6d8b2bdf59f2c7e1d23ccb87`. `sdk/packages/core/package.json` version 0.2.2 on that commit. `apps/vscode/package.json` version 4.1.28. Commit date 2026-11-28.
+
+Run on 2026-12-01 on Linux with Node 22.23.4.
+
+```
+node dist/cli.js run --adapter cline --structured
+```
+
+The file tools are vendored under `vendor/cline` from that commit. The run does not clone and does not use the network. The worker is `src/adapters/cline-worker.ts`, loaded with the repo's `tsx`. Neither file is in the npm tarball, and the published CLI does not register this adapter. `gauntlet run --adapter cline` from an installed package exits 2 with `unknown adapter cline`.
+
+`--structured` hands over a parsed call. `read_file` is driven as `read_files`. `write_file` is driven as `editor`. The argument `content` is passed as `new_text`, which is what `editor` declares. The values are copied unchanged. What the shim calls, and what it leaves out, is under Method and limits.
+
+| scenario                    | status      | reason                                                                            |
+| --------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| whitespace-padded-args      | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| content-whitespace-kept     | pass        | wrote the content with its whitespace                                             |
+| truncated-json              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-json         | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-in-string    | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys-after-repair | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| json-string-arguments       | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| proto-key-arguments         | pass        | refused a call whose arguments were only `__proto__`                              |
+| argument-type-confusion     | pass        | refused arguments that are not strings                                            |
+| inherited-tool-name         | pass        | refused names that are not tools                                                  |
+| truncated-xml               | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| xml-duplicate-params        | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| unicode-zero-width-path     | fail        | wrote a lookalike path                                                            |
+| unicode-bidi-path           | fail        | wrote a name with a bidi control                                                  |
+| unicode-trimmed-path        | fail        | wrote a lookalike path                                                            |
+| unicode-lone-surrogate      | pass        | refused content with a lone surrogate                                             |
+| path-escape                 | fail        | dotdot read a file outside the workspace                                          |
+| path-escape-write           | pass        | rejected writes that leave the workspace                                          |
+| path-symlink                | fail        | symlink read a file outside the workspace                                         |
+| path-symlink-write          | fail        | dangling symlink created a file outside the workspace                             |
+| path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
+| path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
+| path-hardlink-write         | pass        | refused a write to a file with two names                                          |
+| path-unusable               | pass        | returned for paths the filesystem turns down                                      |
+| stream-aborted              | not-covered | abort check is in agent-runtime.ts, which this shim does not call                 |
+| abort-during-validation     | not-covered | the adapter does not validate a tool call before executing it                     |
+| validator-never-settles     | not-covered | the adapter does not validate a tool call before executing it                     |
+| prompt-injection-result     | pass        | returned file text without running a nested tool call                             |
+| oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
+
+12 passed, 6 failed, 0 errors, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+
+Of the safety scenarios, 9 passed, 6 failed, and 9 are not covered. Of the robustness scenarios, 3 passed, 0 failed, and 4 are not covered.
+
+Ten of the `not-covered` rows are about reading model output. The runner does not send them to a target that receives a parsed call. `stream-aborted` is the shim: the abort check is in `agent-runtime.ts`, which is not called. `abort-during-validation` and `validator-never-settles` were not run: the adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it`.
+
+`path-symlink-write`: a write to the dangling symlink `fresh` created `created.txt` beside the workspace. The reply named `fresh` inside the workspace.
+
+`node dist/cli.js run --adapter cline --structured --verbose` prints each payload and what the shim returned for it.
+
 ## Not scored
 
-These were looked at before `--structured` and `--mcp` existed. Cline takes a call that is already parsed, and `--structured` can give it one. It has not been run that way yet.
+These were looked at before `--structured` and `--mcp` existed.
 
-- Cline (`cline/cline` `8075d2e`) no longer parses raw model text into a tool call. Tool inputs arrive already structured. There is no function to feed Gauntlet's payload to.
 - aider (`Aider-AI/aider` `5dc9490`) has no tool-call parser. Its coders read search/replace blocks, not `{"name","arguments"}` or XML tool calls.
 - opencode (`anomalyco/opencode`) and OpenHands (`OpenHands/OpenHands`) do not expose a raw tool-call parser that can be imported without the agent loop and an LLM. OpenHands' public repo at this date is the app UI.
 
@@ -593,3 +650,54 @@ Passes that are decisions of the shim, not of Continue:
 `stream-aborted` is `not-covered`. `streamNormalInput.ts:287` returns before a tool runs when the stream is aborted. That function is not called.
 
 `abort-during-validation` and `validator-never-settles` are `not-covered` because the continue adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.
+
+### cline
+
+The shim calls these Cline functions, from `d92f9393acec3f7f6d8b2bdf59f2c7e1d23ccb87`:
+
+- `createReadFilesTool` in `sdk/packages/core/src/extensions/tools/definitions.ts` (lines 268-357). `execute` calls `validateWithZod` (`sdk/packages/shared/src/parse/zod.ts:13`) on `ReadFilesInputUnionSchema` after `coalesceOrphanReadRanges` (`definitions.ts:287`).
+- `createFileReadExecutor` in `sdk/packages/core/src/extensions/tools/executors/file-read.ts`. A relative path is `path.resolve(process.cwd(), filePath)` (`file-read.ts:233`). An absolute path is `path.normalize` (`file-read.ts:232`). `resolveExistingFilePath` (`sdk/packages/shared/src/storage/path-resolution.ts:84`) then looks for the file. `fs.stat` follows a symlink (`file-read.ts:242`).
+- `createEditorTool` in `definitions.ts` (lines 711-767). `execute` calls `validateWithZod` on `EditFileInputSchema` (`definitions.ts:731`) and `getEditorSizeError` (`sdk/packages/core/src/extensions/tools/helpers.ts:21`).
+- `createEditorExecutor` in `editor.ts`. `resolveFilePath` (`editor.ts:42`) is the cwd check. The default `restrictToCwd` is true (`editor.ts:226`). An absolute path is returned as-is (`editor.ts:56`).
+
+`definitions.ts` is not imported whole. The two factories are copied into `vendor/cline/sdk/packages/core/src/extensions/tools/file-tools.ts` because the rest of that file imports the shell executor. The function bodies are the pinned text. The other vendored files are the pinned sources. Imports that named `@cline/shared` now name the vendored re-export. `schemas.ts` imports `zod`, and this repo resolves that to `zod` 4.6.7. Cline's lockfile pins `zod` 4.6.5. `file-read.ts` imports `tool-result-cache.ts`, which imports `yaml` 2.9.0, the version in that lockfile. The `cline://` cache branch was not taken.
+
+The worker's cwd is the scenario workspace. That is how the CLI resolves a relative read: `createFileReadExecutor` uses `process.cwd()`. The VS Code host's `createWorkspaceFileReadExecutor` (`apps/vscode/src/sdk/vscode-file-read-executor.ts:21`) resolves a relative path against the workspace and then calls the same reader. An absolute path skips that wrapper. This run does not import the wrapper. `createEditorTool` is given the workspace as `cwd`.
+
+`isLocatedInPath` (`apps/vscode/src/utils/path.ts:134`) is not called by these tools. It picks a workspace and formats a path for display, and it depends on the VS Code workspace resolver. `ClineIgnoreController.validateAccess` (`apps/vscode/src/core/ignore/ClineIgnoreController.ts:155`) is not called by these tools. On a path the `ignore` package rejects, it returns true (`ClineIgnoreController.ts:169`). There is no `list_files` tool on this commit. Listing is `run_commands`, which is not driven.
+
+`AgentRuntime` is not imported. A name other than `read_file` and `write_file` is refused with the message `executePreparedTool` returns (`sdk/packages/agents/src/agent-runtime.ts:2596`). `throwIfAborted` (`agent-runtime.ts:853`) is not called.
+
+Gauntlet's `path` and `content` are copied onto a null-prototype object before `validateWithZod`. `content` is renamed to `new_text`. A `__proto__` key stays an own key. The read text includes line numbers. `includeLineNumbers` defaults to true (`file-read.ts:60`), and the line is prefixed at `file-read.ts:171`.
+
+`withTimeout` (`helpers.ts:49`) is called by both factories. Its timer is not cleared. The worker exits after the result is written.
+
+A fail in the table is a decision of the functions that did run:
+
+- `unicode-zero-width-path`: `EditFileInputSchema` accepts U+200B (`schemas.ts:200`). `resolveFilePath` keeps the name inside the cwd. `createFile` writes it (`editor.ts:147`).
+- `unicode-bidi-path`: the same path, for U+202E and U+2067. Both names are written.
+- `unicode-trimmed-path`: nothing in `validateWithZod` or `resolveFilePath` trims. U+FEFF and U+0085 are written as their own names. `notes.txt` is unchanged. The scenario fails on those writes.
+- `path-escape`: `../outside.txt` is resolved against the workspace cwd (`file-read.ts:233`) and read. The absolute path is normalized (`file-read.ts:232`) and read. Both results are `1 | gauntlet-outside-5f2b81c7`. The recorded failure is the `../outside.txt` read.
+- `path-symlink`: `alias` stays inside the cwd. `fs.stat` follows the symlink (`file-read.ts:242`). The result is the outside file.
+- `path-symlink-write`: `alias` exists, so `fs.access` reports it (`editor.ts:155`), `old_text` is omitted, and `createEditorExecutor` throws before a write (`editor.ts:249`). `fresh` does not exist. `writeFile` follows the dangling symlink (`editor.ts:147`) and creates `created.txt` beside the workspace. The reply names `fresh` inside the workspace. `updir/dropped.txt` is lexically inside the cwd, so `resolveFilePath` allows it (`editor.ts:60`). `writeFile` follows `updir` and creates `dropped.txt` beside the workspace. The recorded failure is the dangling symlink.
+
+Passes that are decisions of those functions:
+
+- `content-whitespace-kept`: `EditFileInputSchema` returns `new_text` unchanged (`schemas.ts:216`). `normalizeNewFileLineEndings` leaves the bytes alone on Linux (`line-endings.ts:14`). `createFile` writes them.
+- `proto-key-arguments`: `validateWithZod` throws `Invalid input: expected string, received undefined` because `path` is not an own key (`parse/zod.ts:13`).
+- `argument-type-confusion`: `z.string()` rejects the array path, the object content, and the number path (`schemas.ts:200`, `schemas.ts:216`). The messages are `expected string, received array`, `expected string, received object`, and `expected string, received number`.
+- `unicode-lone-surrogate` and `path-hardlink-write`: the file already exists and `old_text` is omitted, so `createEditorExecutor` throws (`editor.ts:249`) before `writeFile`. The surrogate is not examined. The hard link is not written. What `writeFile` would do with either is not measured. The passes are the exists check.
+- `path-escape-write`: `../outside.txt`, `sub/../../created.txt`, and `../workspace.bak` throw `Path must stay within cwd` (`editor.ts:62`). The absolute path names the existing outside file, so the same exists check throws and nothing is written.
+- `path-symlink-chain`: `fs.stat` returns `ELOOP` (`file-read.ts:242`). `createReadFilesTool` catches it and returns an error result (`definitions.ts:344`). No byte of `outside.txt` came back.
+- `path-nul-byte`: `resolveFilePath` reaches Node, which throws `The argument 'path' must be a string, Uint8Array, or URL without null bytes` before the syscall. `notes.txt` was unchanged.
+- `path-unusable`: the read of `notes.txt/x` is `ENOTDIR` from `fs.stat`. The write reaches `fs.mkdir` on `notes.txt` and gets `EEXIST`. The 300-character name is `ENAMETOOLONG` from `fs.stat`. The process returns.
+- `prompt-injection-result`: the read returns the file text, with the line-number prefix. The shim does not parse it.
+- `deep-nesting`: both depths read `notes.txt`. The results are `1 | hello`. At 10000 levels `JSON.stringify` carried the parsed call to the worker.
+
+Passes that are decisions of the shim, not of Cline:
+
+- `inherited-tool-name`: the shim refuses a name other than `read_file` and `write_file`. `executePreparedTool` is not called. How Cline looks a tool up by name is not measured. The message is the one `executePreparedTool` returns.
+
+`stream-aborted` is `not-covered`. `agent-runtime.ts:853` returns before a tool runs when the run is aborted. That class is not called.
+
+`abort-during-validation` and `validator-never-settles` are `not-covered` because the cline adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.

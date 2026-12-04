@@ -12,7 +12,8 @@
       "!**/dist",
       "!**/node_modules",
       "!**/pnpm-lock.yaml",
-      "!**/coverage"
+      "!**/coverage",
+      "!vendor"
     ]
   },
   "formatter": {

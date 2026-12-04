@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { aiSdk, aiSdkPresent } from "./ai-sdk.ts";
+import { clineAdapter } from "./cline.ts";
 import { continueAdapter } from "./continue.ts";
 import { mcpFilesystem, mcpFsFixturePresent } from "./mcp-fs.ts";
 import { nanocoder } from "./nanocoder.ts";
@@ -26,4 +27,5 @@ export const adapters = [
   ...(mcpFsFixturePresent() ? [mcpFilesystem] : []),
   ...(workerPresent("nanocoder-worker.ts") ? [nanocoder] : []),
   ...(workerPresent("continue-worker.ts") ? [continueAdapter] : []),
+  ...(workerPresent("cline-worker.ts") ? [clineAdapter] : []),
 ];
