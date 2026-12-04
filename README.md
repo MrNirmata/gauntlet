@@ -523,6 +523,12 @@ Gauntlet is a test harness. The sandbox is a temp directory, not a security boun
 
 `ai` and `zod` are devDependencies. The adapter is registered only when both resolve. From an installed package that does not have them, `gauntlet run --adapter ai-sdk` exits 2 with `unknown adapter ai-sdk`. SCOREBOARD.md has the run.
 
+## OpenAI Agents SDK adapter
+
+`openai-agents` drives `Runner` from `@openai/agents` at 0.23.1. A `ScriptedModel` from `@openai/agents/testing` returns the raw string as the function call's arguments. The SDK parses that string and validates it against the tool schema. There is no network and no API key.
+
+`@openai/agents` and `zod` are devDependencies. The adapter is registered only when `@openai/agents`, `@openai/agents/testing`, and `zod` resolve. From an installed package that does not have them, `gauntlet run --adapter openai-agents` exits 2 with `unknown adapter openai-agents`. SCOREBOARD.md has the run.
+
 ## Roadmap
 
 - More entries on the scoreboard: other MCP file servers, and agents through `--structured`. See [SCOREBOARD.md](SCOREBOARD.md).

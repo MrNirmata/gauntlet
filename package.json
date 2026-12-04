@@ -53,6 +53,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",
+    "@openai/agents": "0.23.1",
     "@types/node": "^26.6.6",
     "ai": "7.0.185",
     "tsx": "^4.23.15",
