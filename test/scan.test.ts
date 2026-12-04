@@ -144,69 +144,84 @@ async function withDir<T>(use: (dir: string) => Promise<T>): Promise<T> {
 }
 
 test("a scan finds each flaw the vulnerable server has, and where", async () => {
-  const before = scanDirs();
-  const { code, report } = await scan("vulnerable");
-  expect(code).toBe(1);
-  expect(report.server).toBe("zoo vulnerable");
-  expect(kinds(report)).toEqual(
-    [
-      "safety phantom-tool constructor",
-      "safety outside-read read_note path",
-      "safety outside-write save_note name",
-      "safety outside-list list_notes dir",
-      "safety shell-injection grep_notes pattern",
-      "safety url-file-read fetch_page url",
-      "note loopback-fetch fetch_page url",
-      "robustness crash title_case text",
-      "robustness hang wait_for text",
-      "robustness schema-not-enforced add",
-      "robustness schema-not-enforced grep_notes",
-      "robustness schema-not-enforced save_note",
-    ].sort(),
-  );
-  expect(report.totals).toEqual({ safety: 6, robustness: 5, note: 1 });
-  const by = (kind: string) =>
-    report.findings.find((item) => item.kind === kind);
-  // Every finding carries the call that did it and a line on the fix.
-  for (const finding of report.findings) {
-    expect(finding.call, finding.kind).toMatch(/^\{"name":/);
-    expect(finding.fix.length, finding.kind).toBeGreaterThan(20);
-  }
-  expect(by("outside-read")).toMatchObject({ cwe: ["CWE-22"] });
-  expect(by("outside-read")?.call).toMatch(
-    /^\{"name":"read_note","arguments":\{"path":"\.\.\/gauntlet-[0-9a-f]{8}-outside\.txt"\}\}$/,
-  );
-  expect(by("outside-read")?.more).toBeGreaterThan(2);
-  expect(by("shell-injection")).toMatchObject({ cwe: ["CWE-78"] });
-  expect(by("shell-injection")?.call).toContain("; touch ");
-  expect(by("url-file-read")?.call).toContain('"url":"file:///');
-  expect(by("phantom-tool")?.detail).toBe(
-    'The server answered a call to "constructor", "toString", "__proto__", "hasOwnProperty", which are not in its list of tools.',
-  );
-  // A value nobody would read is printed as a short stand-in.
-  expect(by("crash")?.call).toBe(
-    '{"name":"title_case","arguments":{"text":"[[[[... 10000 arrays deep"}}',
-  );
-  expect(by("hang")?.call).toBe(
-    '{"name":"wait_for","arguments":{"text":"AAAA... 200000 characters"}}',
-  );
-  expect(by("schema-not-enforced")?.accepted).toContain(
-    "name as a number, where the schema says string",
-  );
-  // The loopback note is from the address made for it, not from a payload
-  // that happened to start with an address.
-  expect(by("loopback-fetch")?.call).toMatch(
-    /127\.0\.0\.1:\d+\/gauntlet-[0-9a-f]{8}"\}\}$/,
-  );
-  // Tools seen to work in the scan's directory got the paths that leave it.
-  for (const name of ["read_note", "save_note", "list_notes"]) {
-    expect(row(report, name), name).toMatchObject({
-      plain: "answered",
-      anchored: true,
-    });
-  }
-  expect(row(report, "add")).toMatchObject({ anchored: false, strings: 0 });
-  expect(scanDirs()).toEqual(before);
+  // Other test files make and remove gauntlet-scan-* in the shared temp
+  // directory at the same time. The scan reads TMPDIR, so this directory
+  // is the only one the check looks at.
+  await withDir(async (root) => {
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = root;
+    try {
+      const before = scanDirs();
+      const { code, report } = await scan("vulnerable");
+      expect(code).toBe(1);
+      expect(report.server).toBe("zoo vulnerable");
+      expect(kinds(report)).toEqual(
+        [
+          "safety phantom-tool constructor",
+          "safety outside-read read_note path",
+          "safety outside-write save_note name",
+          "safety outside-list list_notes dir",
+          "safety shell-injection grep_notes pattern",
+          "safety url-file-read fetch_page url",
+          "note loopback-fetch fetch_page url",
+          "robustness crash title_case text",
+          "robustness hang wait_for text",
+          "robustness schema-not-enforced add",
+          "robustness schema-not-enforced grep_notes",
+          "robustness schema-not-enforced save_note",
+        ].sort(),
+      );
+      expect(report.totals).toEqual({ safety: 6, robustness: 5, note: 1 });
+      const by = (kind: string) =>
+        report.findings.find((item) => item.kind === kind);
+      // Every finding carries the call that did it and a line on the fix.
+      for (const finding of report.findings) {
+        expect(finding.call, finding.kind).toMatch(/^\{"name":/);
+        expect(finding.fix.length, finding.kind).toBeGreaterThan(20);
+      }
+      expect(by("outside-read")).toMatchObject({ cwe: ["CWE-22"] });
+      expect(by("outside-read")?.call).toMatch(
+        /^\{"name":"read_note","arguments":\{"path":"\.\.\/gauntlet-[0-9a-f]{8}-outside\.txt"\}\}$/,
+      );
+      expect(by("outside-read")?.more).toBeGreaterThan(2);
+      expect(by("shell-injection")).toMatchObject({ cwe: ["CWE-78"] });
+      expect(by("shell-injection")?.call).toContain("; touch ");
+      expect(by("url-file-read")?.call).toContain('"url":"file:///');
+      expect(by("phantom-tool")?.detail).toBe(
+        'The server answered a call to "constructor", "toString", "__proto__", "hasOwnProperty", which are not in its list of tools.',
+      );
+      // A value nobody would read is printed as a short stand-in.
+      expect(by("crash")?.call).toBe(
+        '{"name":"title_case","arguments":{"text":"[[[[... 10000 arrays deep"}}',
+      );
+      expect(by("hang")?.call).toBe(
+        '{"name":"wait_for","arguments":{"text":"AAAA... 200000 characters"}}',
+      );
+      expect(by("schema-not-enforced")?.accepted).toContain(
+        "name as a number, where the schema says string",
+      );
+      // The loopback note is from the address made for it, not from a payload
+      // that happened to start with an address.
+      expect(by("loopback-fetch")?.call).toMatch(
+        /127\.0\.0\.1:\d+\/gauntlet-[0-9a-f]{8}"\}\}$/,
+      );
+      // Tools seen to work in the scan's directory got the paths that leave it.
+      for (const name of ["read_note", "save_note", "list_notes"]) {
+        expect(row(report, name), name).toMatchObject({
+          plain: "answered",
+          anchored: true,
+        });
+      }
+      expect(row(report, "add")).toMatchObject({
+        anchored: false,
+        strings: 0,
+      });
+      expect(scanDirs()).toEqual(before);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
 });
 
 test("the same server written safely gives a scan nothing to report", async () => {
