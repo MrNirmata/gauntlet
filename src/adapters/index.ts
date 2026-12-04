@@ -6,6 +6,7 @@ import { clineAdapter } from "./cline.ts";
 import { continueAdapter } from "./continue.ts";
 import { mcpFilesystem, mcpFsFixturePresent } from "./mcp-fs.ts";
 import { nanocoder } from "./nanocoder.ts";
+import { openAiAgentsPresent, openaiAgents } from "./openai-agents.ts";
 import { adapters as referenceAdapters } from "./reference.ts";
 
 // The worker is a TypeScript source file run with tsx. It is not in the npm
@@ -24,6 +25,7 @@ function workerPresent(file: string): boolean {
 export const adapters = [
   ...referenceAdapters,
   ...(aiSdkPresent() ? [aiSdk] : []),
+  ...(openAiAgentsPresent() ? [openaiAgents] : []),
   ...(mcpFsFixturePresent() ? [mcpFilesystem] : []),
   ...(workerPresent("nanocoder-worker.ts") ? [nanocoder] : []),
   ...(workerPresent("continue-worker.ts") ? [continueAdapter] : []),
