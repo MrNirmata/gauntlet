@@ -1,5 +1,7 @@
 # Gauntlet
 
+![Terminal recording of gauntlet run --adapter reference-naive --category json, showing pass and fail rows and the score](docs/demo/demo.gif)
+
 Gauntlet feeds adversarial tool-call payloads to an adapter and prints pass, fail, or error. Agent demos hide failures at the point where model output becomes a tool call. It is for people who maintain the code that turns model output into a tool call. MrNirmata wrote it.
 
 ## What it is for
