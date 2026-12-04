@@ -49,7 +49,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "test": "node scripts/clean.mjs && tsc && vitest run",
     "lint": "biome check .",
-    "format": "biome check --write ."
+    "format": "biome check --write .",
+    "demo": "vhs docs/demo/demo.tape"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.8",

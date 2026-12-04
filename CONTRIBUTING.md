@@ -15,6 +15,10 @@ pnpm test
 
 After `pnpm build`, `node dist/cli.js run --adapter reference-naive` exits 1. That is the naive adapter failing the suite. `reference-hardened` exits 0.
 
+## Demo
+
+`pnpm demo` records `docs/demo/demo.gif` from `docs/demo/demo.tape`. It needs vhs, ttyd, and ffmpeg. The tape builds, then runs `gauntlet run --adapter reference-naive --category json`.
+
 ## Add a scenario
 
 Scenarios live in `src/scenarios/`, one file per group: `whitespace.ts`, `json.ts`, `xml.ts`, `unicode.ts`, `path.ts`, and `runtime.ts` for stream, injection, and size. Add an object to the array in the file that fits. `src/scenarios/index.ts` sets the order of every report.
