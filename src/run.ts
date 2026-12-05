@@ -153,7 +153,11 @@ async function runProbe(
   input: AdapterRunInput,
   timeoutMs: number | undefined,
 ): Promise<RunOutput> {
-  const pending = Promise.resolve().then(() => adapter.run(input));
+  // The limit is on the input as well. A worker adapter starts a child, and
+  // the timer below does not kill it.
+  const pending = Promise.resolve().then(() =>
+    adapter.run(timeoutMs === undefined ? input : { ...input, timeoutMs }),
+  );
   const value =
     timeoutMs === undefined
       ? await pending

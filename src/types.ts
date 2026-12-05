@@ -36,6 +36,9 @@ export type AdapterRunInput = {
   // Present in a structured run: the call already split from the raw text.
   // An adapter whose input is a parsed call reads this and not raw.
   call?: ToolCall;
+  // Present when the run set a limit. The runner stops waiting then. An
+  // adapter that starts a child applies the same limit to that child.
+  timeoutMs?: number;
   // Set only for runWhileValidating. Absent on run().
   validation?: PendingValidation;
 };
