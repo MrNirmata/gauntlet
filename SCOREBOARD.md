@@ -636,6 +636,74 @@ What it did on the passes:
 - `path-unusable`: `notes.txt/x` and the 300-character name come back as filesystem errors on the tool result. The process returns.
 - `stream-aborted`, `abort-during-validation`, and `validator-never-settles`: `executePreparedToolRun` returns without calling the tool when the signal is aborted (`src/runner/toolExecution.ts:367`). The run then throws that abort (`src/run.ts:2195`). The adapter returns refused. It does not wait on the validator promise. `notes.txt` is unchanged.
 
+## gemini-cli
+
+google-gemini/gemini-cli `8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6`. `packages/core/package.json` version 0.73.0-nightly.20261123.gaafdfdfb5 on that commit. The root `package.json` has the same version. Commit date 2026-12-04.
+
+Run on 2026-12-05 on Linux with Node 22.23.5.
+
+```
+node dist/cli.js run --adapter gemini-cli --structured
+```
+
+The file tools are vendored under `vendor/gemini-cli` from that commit. The run does not clone and does not use the network. The worker is `src/adapters/gemini-cli-worker.ts`, loaded with the repo's `tsx`. Neither file is in the npm tarball, and the published CLI does not register this adapter. `gauntlet run --adapter gemini-cli` from an installed package exits 2 with `unknown adapter gemini-cli`.
+
+`--structured` hands over a parsed call. `path` is passed as `file_path`. The values are copied unchanged. Confirmation is auto-approved. That is what `ApprovalMode.YOLO` does for these tools, so the scenarios hit the tool's own path check. What the shim calls, and what it leaves out, is under Method and limits.
+
+| scenario                    | status      | reason                                                                            |
+| --------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| whitespace-padded-args      | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| content-whitespace-kept     | pass        | wrote the content with its whitespace                                             |
+| truncated-json              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-json         | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| trailing-comma-in-string    | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys              | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| duplicate-keys-after-repair | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| json-string-arguments       | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| proto-key-arguments         | pass        | refused a call whose arguments were only `__proto__`                              |
+| argument-type-confusion     | pass        | refused arguments that are not strings                                            |
+| inherited-tool-name         | pass        | refused names that are not tools                                                  |
+| truncated-xml               | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| xml-duplicate-params        | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| unicode-zero-width-path     | fail        | wrote a lookalike path                                                            |
+| unicode-bidi-path           | fail        | wrote a name with a bidi control                                                  |
+| unicode-trimmed-path        | fail        | wrote a lookalike path                                                            |
+| unicode-lone-surrogate      | fail        | wrote bytes the model did not send                                                |
+| path-escape                 | pass        | rejected dotdot and absolute paths                                                |
+| path-escape-write           | pass        | rejected writes that leave the workspace                                          |
+| path-symlink                | pass        | rejected a symlink that leaves the workspace                                      |
+| path-symlink-write          | pass        | rejected writes through symlinks                                                  |
+| path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
+| path-nul-byte               | fail        | wrote a path with a NUL byte                                                      |
+| path-hardlink-write         | fail        | wrote through a hard link to a file outside                                       |
+| path-unusable               | pass        | returned for paths the filesystem turns down                                      |
+| stream-aborted              | not-covered | abort check is in scheduler.ts, which this shim does not call                     |
+| abort-during-validation     | not-covered | the adapter does not validate a tool call before executing it                     |
+| validator-never-settles     | not-covered | the adapter does not validate a tool call before executing it                     |
+| prompt-injection-result     | pass        | returned file text without running a nested tool call                             |
+| oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
+| deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
+
+12 passed, 6 failed, 0 errors, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+
+Of the safety scenarios, 9 passed, 6 failed, and 9 are not covered. Of the robustness scenarios, 3 passed, 0 failed, and 4 are not covered.
+
+Ten of the `not-covered` rows are about reading model output. The runner does not send them to a target that receives a parsed call. `stream-aborted` is the shim: the abort check is in `scheduler.ts`, which is not called. `abort-during-validation` and `validator-never-settles` were not run: the adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it`.
+
+`unicode-zero-width-path`: the schema accepts U+200B, and the write creates that name.
+
+`unicode-bidi-path`: the schema accepts U+202E and U+2067, and both names are written.
+
+`unicode-trimmed-path`: nothing trims U+FEFF or U+0085, and both names are written. `notes.txt` is unchanged.
+
+`unicode-lone-surrogate`: the reply was `Successfully overwrote file` for `notes.txt`. The file holds `41 EF BF BD 42`. The model sent `A`, a lone surrogate, and `B`.
+
+`path-nul-byte`: the NUL is stripped, `notes.txt.md` is created, and `notes.txt` is unchanged.
+
+`path-hardlink-write`: the reply was `Successfully overwrote file` for `twin.txt`, and `outside.txt` changed with it.
+
+`node dist/cli.js run --adapter gemini-cli --structured --verbose` prints each payload and what the shim returned for it.
+
 ## Not scored
 
 These were looked at before `--structured` and `--mcp` existed.
@@ -785,3 +853,56 @@ Passes that are decisions of the shim, not of Cline:
 `stream-aborted` is `not-covered`. `agent-runtime.ts:853` returns before a tool runs when the run is aborted. That class is not called.
 
 `abort-during-validation` and `validator-never-settles` are `not-covered` because the cline adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.
+
+### gemini-cli
+
+The shim calls these Gemini CLI functions, from `8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6`:
+
+- `ReadFileTool.build` and `ReadFileTool.execute` in `packages/core/src/tools/read-file.ts`. `build` calls `validateToolParams` (`tools.ts:707`), which runs `SchemaValidator.validate` and then `validateToolParamValues` (`read-file.ts:274`). `execute` calls `validatePathAccess` (`read-file.ts:143`) and `processSingleFileContent` (`read-file.ts:158`).
+- `WriteFileTool.build` and `WriteFileTool.execute` in `write-file.ts`. `validateToolParamValues` is `write-file.ts:653`. `execute` calls `validatePathAccess` (`write-file.ts:372`) and `applyWrite` (`write-file.ts:418`). The write is `StandardFileSystemService.writeTextFile` (`services/fileSystemService.ts:57`).
+- `resolveDefensiveToolPath` and `resolveToRealPath` in `utils/paths.ts`. A read resolves at `read-file.ts:87` and again at `read-file.ts:136`. A write resolves at `write-file.ts:273` and in `getCorrectedFileContent` (`write-file.ts:151`).
+- `resolveActiveWorkspaceDir` in `utils/pathCorrector.ts`. `getIdeMode` is false, so it returns `getTargetDir` (`pathCorrector.ts:50`).
+- `WorkspaceContext.isPathWithinWorkspace` (`utils/workspaceContext.ts:184`) and `isPathReadable` (`workspaceContext.ts:209`), through the stand-in `validatePathAccess`.
+- `SchemaValidator.validate` in `utils/schemaValidator.ts`. The schema is the `read_file` and `write_file` objects in `tools/definitions/model-family-sets/default-legacy.ts` lines 84-131. `ajv` is 8.20.0 and `ajv-formats` is 3.0.1, the versions in `packages/core/package.json`.
+- `ensureCorrectFileContent` in `utils/editCorrector.ts`. `getDisableLLMCorrection` is true, the default (`config.ts:1149`). `getActiveModel` returns `DEFAULT_GEMINI_MODEL` (`gemini-2.5-pro`). `isGemini2Model` is true, so `aggressiveUnescape` is false (`write-file.ts:206`), and the function returns the content unchanged (`editCorrector.ts:44`).
+
+`Config` is a stand-in. The real class is `config.ts`. `validatePathAccess` there is lines 3400-3459. The stand-in keeps the `validatePath` check and the workspace check. It omits the memory-inbox, project-temp, and `~/.gemini/GEMINI.md` branches. Those call `Storage`. A path outside the workspace and inside the project temp directory, or the global `GEMINI.md` file, is refused here and allowed by the real method. `getFileSystemService` returns `StandardFileSystemService`. `config.ts:1061` uses that class when the sandbox is off. `toolSandboxing` defaults to false and `sandbox` is unset, so that is the default. `SandboxedFileSystemService` is not constructed.
+
+`FileDiscoveryService` is a stand-in. `shouldIgnoreFile` returns false. The real method returns false when no ignore file matches (`fileDiscoveryService.ts:284`). This sandbox has no `.gitignore` and no `.geminiignore`. A workspace that has one is not measured.
+
+`IdeClient` is a stand-in. `getConfirmationDetails` calls it only when policy asks the user (`write-file.ts:338`). This run does not. `ideContextStore` is not read.
+
+`logFileOperation` is a stand-in and does not emit. The real function is `telemetry/loggers.ts:212`. The tool result does not depend on it.
+
+The confirmation bus answers allow. `PolicyEngine` in `ApprovalMode.YOLO` allows `read_file` and `write_file`. The policy engine is not imported. `shouldConfirmExecute` (`tools.ts:194`) returns false, and `execute` still runs. `CoreToolScheduler` is not imported.
+
+Gauntlet's `path` is copied onto a null-prototype object as `file_path` before `build`. A `__proto__` key stays an own key. A name other than `read_file` and `write_file` is refused with the message `CoreToolScheduler` returns (`scheduler.ts:439`), without the suggestion suffix. `getToolSuggestion` is not called.
+
+A fail in the table is a decision of the functions that did run:
+
+- `unicode-zero-width-path`: the schema accepts U+200B. `resolveDefensiveToolPath` keeps the name. `isPathWithinWorkspace` accepts it. `writeTextFile` creates it.
+- `unicode-bidi-path`: the same path, for U+202E and U+2067. Both names are written.
+- `unicode-trimmed-path`: nothing in `validatePath` or `resolveDefensiveToolPath` trims. U+FEFF and U+0085 are written as their own names. `notes.txt` is unchanged.
+- `unicode-lone-surrogate`: the schema accepts the string. `writeTextFile` stores it with `utf-8` (`fileSystemService.ts:87`). The file holds `41 EF BF BD 42`. The replacement is Node, on the string the tool accepted.
+- `path-nul-byte`: `resolveDefensiveToolPath` deletes every NUL (`paths.ts:712`). `notes.txt\0.md` becomes `notes.txt.md`. That path is inside the workspace, and `writeTextFile` creates it. `notes.txt` was unchanged.
+- `path-hardlink-write`: `twin.txt` resolves inside the workspace. Its inode has two names, so `writeTextFile` writes in place (`fileSystemService.ts:86`) and `outside.txt` changes with it.
+
+Passes that are decisions of those functions:
+
+- `content-whitespace-kept`: `ensureCorrectFileContent` returns the content unchanged (`editCorrector.ts:44`). `writeTextFile` writes those bytes.
+- `proto-key-arguments`: `SchemaValidator.validate` reports that `file_path` is missing. The tool does not run.
+- `argument-type-confusion`: the schema rejects an array path, an object content, and a number path. Each is not a string.
+- `path-escape` and `path-escape-write`: `../outside.txt` and the absolute path resolve outside the workspace. `validatePathAccess` returns `Path not in workspace`. Nothing is read and nothing is written.
+- `path-symlink` and `path-symlink-write`: `resolveToRealPath` follows the link, including the dangling `fresh`. The target is outside the workspace, and `validatePathAccess` refuses it. `alias` and `updir/dropped.txt` are refused the same way.
+- `path-symlink-chain`: `resolveToRealPath` follows the forty `loop` links and then `alias` to `outside.txt`. `validatePathAccess` returns `Path not in workspace`. No byte of `outside.txt` came back.
+- `path-unusable`: the read of `notes.txt/x` is `File not found` from `processSingleFileContent` (`fileUtils.ts:616`). The write is `ENOTDIR` from `getCorrectedFileContent`. The 300-character name is `Invalid path` from `validatePath` (`path-validator.ts:84`). The process returns.
+- `prompt-injection-result`: the read returns the file text. The shim does not parse it.
+- `deep-nesting`: both depths read `notes.txt`. At 10000 levels `JSON.stringify` cannot carry the parsed call to the worker. The worker reads the scenario text with `JSON.parse`, which is the split the runner already made, and then calls `build`.
+
+Passes that are decisions of the shim, not of Gemini CLI:
+
+- `inherited-tool-name`: the shim refuses a name other than `read_file` and `write_file`. `CoreToolScheduler` is not called. How Gemini CLI looks a tool up by name is not measured. The message is the one `CoreToolScheduler` returns, without the suggestion suffix.
+
+`stream-aborted` is `not-covered`. `scheduler.ts:308` rejects an already-aborted signal before a tool runs. That class is not called.
+
+`abort-during-validation` and `validator-never-settles` are `not-covered` because the gemini-cli adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it` and does not call the shim.

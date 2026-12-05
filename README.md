@@ -531,6 +531,12 @@ Gauntlet is a test harness. The sandbox is a temp directory, not a security boun
 
 `@openai/agents` and `zod` are devDependencies. The adapter is registered only when `@openai/agents`, `@openai/agents/testing`, and `zod` resolve. From an installed package that does not have them, `gauntlet run --adapter openai-agents` exits 2 with `unknown adapter openai-agents`. SCOREBOARD.md has the run.
 
+## Gemini CLI adapter
+
+`gemini-cli` drives `ReadFileTool` and `WriteFileTool` from google-gemini/gemini-cli at `8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6`, through `--structured`. `path` is passed as `file_path`. Confirmation is auto-approved, which is what `ApprovalMode.YOLO` does for these tools, so the scenarios hit the tool's own path check.
+
+The file tools are vendored under `vendor/gemini-cli`. Config, telemetry, the IDE client, and the confirmation bus are stand-ins, and each one says so. The run does not clone and does not use the network. The worker is not in the published package. From an installed package, `gauntlet run --adapter gemini-cli` exits 2 with `unknown adapter gemini-cli`. SCOREBOARD.md has the run.
+
 ## Roadmap
 
 - More entries on the scoreboard: other MCP file servers, and agents through `--structured`. See [SCOREBOARD.md](SCOREBOARD.md).
