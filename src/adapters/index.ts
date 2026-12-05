@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { aiSdk, aiSdkPresent } from "./ai-sdk.ts";
 import { clineAdapter } from "./cline.ts";
 import { continueAdapter } from "./continue.ts";
+import { geminiCliAdapter } from "./gemini-cli.ts";
 import { mcpFilesystem, mcpFsFixturePresent } from "./mcp-fs.ts";
 import { nanocoder } from "./nanocoder.ts";
 import { openAiAgentsPresent, openaiAgents } from "./openai-agents.ts";
@@ -30,4 +31,5 @@ export const adapters = [
   ...(workerPresent("nanocoder-worker.ts") ? [nanocoder] : []),
   ...(workerPresent("continue-worker.ts") ? [continueAdapter] : []),
   ...(workerPresent("cline-worker.ts") ? [clineAdapter] : []),
+  ...(workerPresent("gemini-cli-worker.ts") ? [geminiCliAdapter] : []),
 ];

@@ -11,6 +11,7 @@ Gauntlet runs code you point it at.
 - `--adapter nanocoder`, from a git checkout only, clones a pinned commit of Nano-Collective/nanocoder into `third_party/` and imports two of its source files.
 - `--adapter continue`, from a git checkout only, clones a pinned commit of continuedev/continue into `third_party/` and imports its argument parser and file tools. The first run also installs `uri-js`, `ignore`, and `untildify` into that checkout.
 - `--adapter cline`, from a git checkout only, loads the vendored cline/cline file tools under `vendor/cline` and runs them. The tree is pinned. The run does not clone and does not use the network.
+- `--adapter gemini-cli`, from a git checkout only, loads the vendored google-gemini/gemini-cli file tools under `vendor/gemini-cli` and runs them. The tree is pinned. The run does not clone and does not use the network.
 
 Point it at code you would run anyway.
 
