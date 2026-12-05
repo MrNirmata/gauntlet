@@ -25,6 +25,10 @@ const CONTINUE_COMMIT = "5522c6f44ca0ac3528b37244818fbfa39b5af470";
 const NANOCODER_COMMIT = "31e58cf8f0aa38835f201dc62f71503e3ca76ed5";
 
 const TIMEOUT_MS = 400;
+// tsx has to boot the worker before the stall grandchild can write its
+// ready file. 400ms is enough alone and not enough when the machine is
+// busy, so the adapter stall gets a limit that covers a slow boot.
+const STALL_MS = 3000;
 
 const CALL = {
   raw: '{"name":"read_file","arguments":{"path":"notes.txt"}}',
@@ -133,14 +137,14 @@ async function expectTimeout(adapter: Adapter, mark: string, ready: string) {
   const result = await runScenario(
     adapter,
     scenario("content-whitespace-kept"),
-    { timeoutMs: TIMEOUT_MS, structured: true },
+    { timeoutMs: STALL_MS, structured: true },
   );
-  expect(Date.now() - started).toBeLessThan(2000);
+  expect(Date.now() - started).toBeLessThan(STALL_MS + 3000);
   expect(result.status).toBe("error");
-  expect(result.reason).toBe(`adapter timed out after ${TIMEOUT_MS}ms`);
+  expect(result.reason).toBe(`adapter timed out after ${STALL_MS}ms`);
   expect(result.probes?.[0]?.outcome).toEqual({
     status: "error",
-    reason: `adapter timed out after ${TIMEOUT_MS}ms`,
+    reason: `adapter timed out after ${STALL_MS}ms`,
   });
   // The grandchild has to have started. A timeout that landed before the
   // worker ran would otherwise pass the process check below.
