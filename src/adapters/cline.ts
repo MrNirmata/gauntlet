@@ -17,6 +17,7 @@ const CLINE_COMMIT = "d92f9393acec3f7f6d8b2bdf59f2c7e1d23ccb87";
 export const clineAdapter: Adapter = {
   name: "cline",
   run(input) {
+    const started = Date.now();
     if (input.aborted) {
       return Promise.resolve(abortedUnchecked());
     }
@@ -24,6 +25,12 @@ export const clineAdapter: Adapter = {
       return Promise.resolve(needsParsedCall());
     }
     const checkout = ensureCline();
+    const timeoutMs = timeLeft(input.timeoutMs, started);
+    if (timeoutMs === 0) {
+      return Promise.reject(
+        new Error(`adapter timed out after ${input.timeoutMs}ms`),
+      );
+    }
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/cline-worker.ts");
     return runWorker(
@@ -31,7 +38,7 @@ export const clineAdapter: Adapter = {
       [worker, checkout],
       jobText(input),
       input.sandboxDir,
-      input.timeoutMs,
+      timeoutMs,
       "cline",
     );
   },
@@ -98,6 +105,16 @@ function readOutput(stdout: string): RunOutput {
 }
 
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+
+// Setup before the child can spend the whole limit. What is left is what
+// the child gets. Zero means the limit is already gone, so do not start it.
+function timeLeft(
+  timeoutMs: number | undefined,
+  started: number,
+): number | undefined {
+  if (timeoutMs === undefined) return undefined;
+  return Math.max(0, timeoutMs - (Date.now() - started));
+}
 
 // spawnSync would block the runner, so --timeout could not fire, and the
 // signal it sends does not reach a process the worker started. The child

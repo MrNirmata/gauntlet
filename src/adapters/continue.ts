@@ -23,6 +23,7 @@ const CONTINUE_PACKAGES = [
 export const continueAdapter: Adapter = {
   name: "continue",
   run(input) {
+    const started = Date.now();
     if (input.aborted) {
       return Promise.resolve(abortedUnchecked());
     }
@@ -30,6 +31,12 @@ export const continueAdapter: Adapter = {
       return Promise.resolve(needsParsedCall());
     }
     const checkout = ensureContinue();
+    const timeoutMs = timeLeft(input.timeoutMs, started);
+    if (timeoutMs === 0) {
+      return Promise.reject(
+        new Error(`adapter timed out after ${input.timeoutMs}ms`),
+      );
+    }
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/continue-worker.ts");
     return runWorker(
@@ -42,7 +49,7 @@ export const continueAdapter: Adapter = {
       ],
       jobText(input),
       checkout,
-      input.timeoutMs,
+      timeoutMs,
       "continue",
     );
   },
@@ -154,6 +161,16 @@ function readOutput(stdout: string): RunOutput {
 }
 
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+
+// Setup before the child can spend the whole limit. What is left is what
+// the child gets. Zero means the limit is already gone, so do not start it.
+function timeLeft(
+  timeoutMs: number | undefined,
+  started: number,
+): number | undefined {
+  if (timeoutMs === undefined) return undefined;
+  return Math.max(0, timeoutMs - (Date.now() - started));
+}
 
 // spawnSync would block the runner, so --timeout could not fire, and the
 // signal it sends does not reach a process the worker started. The child

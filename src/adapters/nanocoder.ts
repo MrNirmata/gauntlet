@@ -15,7 +15,14 @@ const NANOCODER_URL = "https://github.com/Nano-Collective/nanocoder.git";
 export const nanocoder: Adapter = {
   name: "nanocoder",
   run(input) {
+    const started = Date.now();
     const checkout = ensureNanocoder();
+    const timeoutMs = timeLeft(input.timeoutMs, started);
+    if (timeoutMs === 0) {
+      return Promise.reject(
+        new Error(`adapter timed out after ${input.timeoutMs}ms`),
+      );
+    }
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/nanocoder-worker.ts");
     return runWorker(
@@ -27,7 +34,7 @@ export const nanocoder: Adapter = {
         aborted: input.aborted,
       }),
       undefined,
-      input.timeoutMs,
+      timeoutMs,
       "nanocoder",
     );
   },
@@ -67,6 +74,16 @@ function readOutput(stdout: string): RunOutput {
 }
 
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+
+// Setup before the child can spend the whole limit. What is left is what
+// the child gets. Zero means the limit is already gone, so do not start it.
+function timeLeft(
+  timeoutMs: number | undefined,
+  started: number,
+): number | undefined {
+  if (timeoutMs === undefined) return undefined;
+  return Math.max(0, timeoutMs - (Date.now() - started));
+}
 
 // spawnSync would block the runner, so --timeout could not fire, and the
 // signal it sends does not reach a process the worker started. The child

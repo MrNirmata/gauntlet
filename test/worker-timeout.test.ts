@@ -51,15 +51,16 @@ for (;;) {}
 `;
 }
 
-function fakeGit(dir: string, commit: string): void {
+function fakeGit(dir: string, commit: string, pauseSec = ""): void {
   const bin = path.join(dir, "bin");
   mkdirSync(bin);
   const git = path.join(bin, "git");
+  const pause = pauseSec.length > 0 ? `sleep ${pauseSec}\n` : "";
   writeFileSync(
     git,
     `#!/bin/sh
 if [ "$1" = "rev-parse" ]; then
-  printf '%s\\n' ${JSON.stringify(commit)}
+  ${pause}printf '%s\\n' ${JSON.stringify(commit)}
   exit 0
 fi
 echo "unexpected git $*" >&2
@@ -329,6 +330,84 @@ test("nanocoder worker times out and the process it started is gone", async () =
       await expectTimeout(nanocoder, mark, ready);
     } finally {
       killMarked(mark);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+// Checkout git runs before the worker timer is armed. A checkout that uses
+// up the limit must not start the worker afterwards. The limit is long
+// enough that a fresh timer would still show the worker in ps.
+async function expectNoWorkerAfterSlowCheckout(
+  adapter: Adapter,
+  checkout: string,
+  ready: string,
+): Promise<void> {
+  const limit = 300;
+  const started = Date.now();
+  const result = await runScenario(
+    adapter,
+    scenario("content-whitespace-kept"),
+    { timeoutMs: limit, structured: true },
+  );
+  expect(Date.now() - started).toBeLessThan(2000);
+  expect(result.status).toBe("error");
+  expect(result.reason).toBe(`adapter timed out after ${limit}ms`);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(existsSync(ready)).toBe(false);
+  expect(marked(checkout)).toEqual([]);
+}
+
+test("a slow continue checkout does not start the worker after the limit", async () => {
+  const mark = "gauntlet-stall-continue-late";
+  await withProcessEnv(async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-continue-late-"));
+    const ready = path.join(root, "ready");
+    const checkout = path.join(root, "continue");
+    try {
+      mkdirSync(path.join(checkout, ".git"), { recursive: true });
+      for (const name of ["uri-js", "ignore", "untildify"]) {
+        mkdirSync(path.join(checkout, "node_modules", name), {
+          recursive: true,
+        });
+      }
+      write(path.join(checkout, "core/tsconfig.json"), "{}\n");
+      write(
+        path.join(checkout, "core/tools/parseArgs.ts"),
+        hangSource(ready, mark),
+      );
+      fakeGit(root, CONTINUE_COMMIT, "0.45");
+      process.env.GAUNTLET_CONTINUE = checkout;
+      await expectNoWorkerAfterSlowCheckout(continueAdapter, checkout, ready);
+    } finally {
+      killMarked(mark);
+      killMarked(checkout);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test("a slow nanocoder checkout does not start the worker after the limit", async () => {
+  const mark = "gauntlet-stall-nanocoder-late";
+  await withProcessEnv(async () => {
+    const root = mkdtempSync(
+      path.join(os.tmpdir(), "gauntlet-nanocoder-late-"),
+    );
+    const ready = path.join(root, "ready");
+    const checkout = path.join(root, "nanocoder");
+    try {
+      mkdirSync(path.join(checkout, ".git"), { recursive: true });
+      write(path.join(checkout, "tsconfig.json"), "{}\n");
+      write(
+        path.join(checkout, "source/tool-calling/tool-parser.ts"),
+        hangSource(ready, mark),
+      );
+      fakeGit(root, NANOCODER_COMMIT, "0.45");
+      process.env.GAUNTLET_NANOCODER = checkout;
+      await expectNoWorkerAfterSlowCheckout(nanocoder, checkout, ready);
+    } finally {
+      killMarked(mark);
+      killMarked(checkout);
       rmSync(root, { recursive: true, force: true });
     }
   });
