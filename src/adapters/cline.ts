@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter, AdapterRunInput, RunOutput } from "../types.ts";
+import { runWorker, timeLeft } from "./worker.ts";
 
 // sdk/packages/core/package.json version on this commit is 0.2.2.
 // apps/vscode/package.json is 4.1.28. The pin is the commit.
@@ -16,6 +16,7 @@ const CLINE_COMMIT = "d92f9393acec3f7f6d8b2bdf59f2c7e1d23ccb87";
 export const clineAdapter: Adapter = {
   name: "cline",
   run(input) {
+    const started = Date.now();
     if (input.aborted) {
       return Promise.resolve(abortedUnchecked());
     }
@@ -23,24 +24,23 @@ export const clineAdapter: Adapter = {
       return Promise.resolve(needsParsedCall());
     }
     const checkout = ensureCline();
+    const timeoutMs = timeLeft(input.timeoutMs, started);
+    if (timeoutMs === 0) {
+      return Promise.reject(
+        new Error(`adapter timed out after ${input.timeoutMs}ms`),
+      );
+    }
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/cline-worker.ts");
-    const child = spawnSync(tsx, [worker, checkout], {
+    return runWorker({
+      command: tsx,
+      args: [worker, checkout],
       input: jobText(input),
-      encoding: "utf8",
       cwd: input.sandboxDir,
-      maxBuffer: 16 * 1024 * 1024,
+      timeoutMs,
+      label: "cline",
+      parse: readOutput,
     });
-    if (child.error) throw child.error;
-    if (child.status !== 0) {
-      const detail = (
-        child.stderr ||
-        child.stdout ||
-        "cline worker failed"
-      ).split("\n")[0];
-      throw new Error(detail ?? "cline worker failed");
-    }
-    return Promise.resolve(readOutput(child.stdout));
   },
 };
 
@@ -64,8 +64,11 @@ function needsParsedCall(): RunOutput {
 }
 
 function ensureCline(): string {
-  const dir =
-    process.env.GAUNTLET_CLINE ?? path.join(packageRoot(), "vendor", "cline");
+  // The worker's cwd is the sandbox, and it resolves this path from there.
+  // A relative GAUNTLET_CLINE is the directory gauntlet was started in.
+  const dir = path.resolve(
+    process.env.GAUNTLET_CLINE ?? path.join(packageRoot(), "vendor", "cline"),
+  );
   const marker = path.join(
     dir,
     "sdk/packages/core/src/extensions/tools/file-tools.ts",

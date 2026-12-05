@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter, RunOutput } from "../types.ts";
+import { runWorker, timeLeft } from "./worker.ts";
 
 // package.json version on this commit is 1.32.0. npm's 1.32.0 tarball is an
 // older gitHead, so the pin is the commit.
@@ -14,32 +15,33 @@ const NANOCODER_URL = "https://github.com/Nano-Collective/nanocoder.git";
 export const nanocoder: Adapter = {
   name: "nanocoder",
   run(input) {
+    const started = Date.now();
     const checkout = ensureNanocoder();
+    const timeoutMs = timeLeft(input.timeoutMs, started);
+    if (timeoutMs === 0) {
+      return Promise.reject(
+        new Error(`adapter timed out after ${input.timeoutMs}ms`),
+      );
+    }
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/nanocoder-worker.ts");
-    const child = spawnSync(
-      tsx,
-      ["--tsconfig", path.join(checkout, "tsconfig.json"), worker, checkout],
-      {
-        input: JSON.stringify({
-          raw: input.raw,
-          sandboxDir: input.sandboxDir,
-          aborted: input.aborted,
-        }),
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    );
-    if (child.error) throw child.error;
-    if (child.status !== 0) {
-      const detail = (
-        child.stderr ||
-        child.stdout ||
-        "nanocoder worker failed"
-      ).split("\n")[0];
-      throw new Error(detail ?? "nanocoder worker failed");
-    }
-    return Promise.resolve(readOutput(child.stdout));
+    return runWorker({
+      command: tsx,
+      args: [
+        "--tsconfig",
+        path.join(checkout, "tsconfig.json"),
+        worker,
+        checkout,
+      ],
+      input: JSON.stringify({
+        raw: input.raw,
+        sandboxDir: input.sandboxDir,
+        aborted: input.aborted,
+      }),
+      timeoutMs,
+      label: "nanocoder",
+      parse: readOutput,
+    });
   },
 };
 

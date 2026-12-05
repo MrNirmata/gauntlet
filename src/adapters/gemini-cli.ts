@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter, AdapterRunInput, RunOutput } from "../types.ts";
+import { runWorker, timeLeft } from "./worker.ts";
 
 // packages/core/package.json version on this commit is
 // 0.73.0-nightly.20261123.gaafdfdfb5. The pin is the commit.
@@ -15,6 +15,7 @@ const GEMINI_CLI_COMMIT = "8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6";
 export const geminiCliAdapter: Adapter = {
   name: "gemini-cli",
   run(input) {
+    const started = Date.now();
     if (input.aborted) {
       return Promise.resolve(abortedUnchecked());
     }
@@ -22,27 +23,26 @@ export const geminiCliAdapter: Adapter = {
       return Promise.resolve(needsParsedCall());
     }
     const checkout = ensureGeminiCli();
+    const timeoutMs = timeLeft(input.timeoutMs, started);
+    if (timeoutMs === 0) {
+      return Promise.reject(
+        new Error(`adapter timed out after ${input.timeoutMs}ms`),
+      );
+    }
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(
       packageRoot(),
       "src/adapters/gemini-cli-worker.ts",
     );
-    const child = spawnSync(tsx, [worker, checkout], {
+    return runWorker({
+      command: tsx,
+      args: [worker, checkout],
       input: jobText(input),
-      encoding: "utf8",
       cwd: input.sandboxDir,
-      maxBuffer: 16 * 1024 * 1024,
+      timeoutMs,
+      label: "gemini-cli",
+      parse: readOutput,
     });
-    if (child.error) throw child.error;
-    if (child.status !== 0) {
-      const detail = (
-        child.stderr ||
-        child.stdout ||
-        "gemini-cli worker failed"
-      ).split("\n")[0];
-      throw new Error(detail ?? "gemini-cli worker failed");
-    }
-    return Promise.resolve(readOutput(child.stdout));
   },
 };
 
@@ -66,9 +66,12 @@ function needsParsedCall(): RunOutput {
 }
 
 function ensureGeminiCli(): string {
-  const dir =
+  // The worker's cwd is the sandbox, and it resolves this path from there.
+  // A relative GAUNTLET_GEMINI_CLI is the directory gauntlet was started in.
+  const dir = path.resolve(
     process.env.GAUNTLET_GEMINI_CLI ??
-    path.join(packageRoot(), "vendor", "gemini-cli");
+      path.join(packageRoot(), "vendor", "gemini-cli"),
+  );
   const marker = path.join(dir, "packages/core/src/tools/read-file.ts");
   if (!existsSync(marker)) {
     throw new Error(

@@ -243,7 +243,8 @@ export async function runCli(
   const adapter = await resolveRunAdapter(flags, stderr);
   if (!adapter) return 2;
   // --exec and --http enforce the limit themselves and kill what they
-  // started. An in-process adapter gets the same limit from the runner.
+  // started. An adapter gets the same limit from the runner. A worker
+  // adapter applies it to the child, which that timer does not kill.
   const options: RunOptions = {
     ...(flags.mode.kind === "adapter" ? { timeoutMs: flags.timeoutMs } : {}),
     ...(flags.structured ? { structured: true } : {}),
