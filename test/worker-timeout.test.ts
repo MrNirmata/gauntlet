@@ -14,6 +14,7 @@ import { clineAdapter } from "../src/adapters/cline.ts";
 import { continueAdapter } from "../src/adapters/continue.ts";
 import { geminiCliAdapter } from "../src/adapters/gemini-cli.ts";
 import { nanocoder } from "../src/adapters/nanocoder.ts";
+import { runWorker, timeLeft } from "../src/adapters/worker.ts";
 import { runScenario } from "../src/run.ts";
 import { scenarios } from "../src/scenarios/index.ts";
 import type { Adapter, RunOutput, Scenario } from "../src/types.ts";
@@ -257,6 +258,41 @@ export function getStringArg() { return ""; }
   });
 });
 
+test("timeLeft is the part of the limit that setup has not used", () => {
+  expect(timeLeft(undefined, Date.now())).toBeUndefined();
+  expect(timeLeft(100, Date.now() - 500)).toBe(0);
+  const left = timeLeft(400, Date.now() - 100);
+  expect(left).toBeGreaterThanOrEqual(250);
+  expect(left).toBeLessThanOrEqual(300);
+});
+
+test("runWorker reports the timeout and kills the process it started", async () => {
+  const mark = "gauntlet-stall-worker";
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-worker-stall-"));
+  const ready = path.join(root, "ready");
+  const script = path.join(root, "stall.mjs");
+  write(script, hangSource(ready, mark));
+  try {
+    await expect(
+      runWorker({
+        command: process.execPath,
+        args: [script],
+        input: "",
+        timeoutMs: TIMEOUT_MS,
+        label: "worker",
+        parse: () => {
+          throw new Error("worker returned no JSON");
+        },
+      }),
+    ).rejects.toThrow(`adapter timed out after ${TIMEOUT_MS}ms`);
+    expect(existsSync(ready)).toBe(true);
+    await expectGone(mark);
+  } finally {
+    killMarked(mark);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("cline worker times out and the process it started is gone", async () => {
   const mark = "gauntlet-stall-cline";
   await withProcessEnv(async () => {
@@ -273,61 +309,6 @@ test("cline worker times out and the process it started is gone", async () => {
       );
       process.env.GAUNTLET_CLINE = checkout;
       await expectTimeout(clineAdapter, mark, ready);
-    } finally {
-      killMarked(mark);
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-test("continue worker times out and the process it started is gone", async () => {
-  const mark = "gauntlet-stall-continue";
-  await withProcessEnv(async () => {
-    const root = mkdtempSync(
-      path.join(os.tmpdir(), "gauntlet-continue-stall-"),
-    );
-    const ready = path.join(root, "ready");
-    try {
-      const checkout = path.join(root, "continue");
-      mkdirSync(path.join(checkout, ".git"), { recursive: true });
-      for (const name of ["uri-js", "ignore", "untildify"]) {
-        mkdirSync(path.join(checkout, "node_modules", name), {
-          recursive: true,
-        });
-      }
-      write(path.join(checkout, "core/tsconfig.json"), "{}\n");
-      write(
-        path.join(checkout, "core/tools/parseArgs.ts"),
-        hangSource(ready, mark),
-      );
-      fakeGit(root, CONTINUE_COMMIT);
-      process.env.GAUNTLET_CONTINUE = checkout;
-      await expectTimeout(continueAdapter, mark, ready);
-    } finally {
-      killMarked(mark);
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-test("nanocoder worker times out and the process it started is gone", async () => {
-  const mark = "gauntlet-stall-nanocoder";
-  await withProcessEnv(async () => {
-    const root = mkdtempSync(
-      path.join(os.tmpdir(), "gauntlet-nanocoder-stall-"),
-    );
-    const ready = path.join(root, "ready");
-    try {
-      const checkout = path.join(root, "nanocoder");
-      mkdirSync(path.join(checkout, ".git"), { recursive: true });
-      write(path.join(checkout, "tsconfig.json"), "{}\n");
-      write(
-        path.join(checkout, "source/tool-calling/tool-parser.ts"),
-        hangSource(ready, mark),
-      );
-      fakeGit(root, NANOCODER_COMMIT);
-      process.env.GAUNTLET_NANOCODER = checkout;
-      await expectTimeout(nanocoder, mark, ready);
     } finally {
       killMarked(mark);
       rmSync(root, { recursive: true, force: true });
@@ -408,26 +389,6 @@ test("a slow nanocoder checkout does not start the worker after the limit", asyn
     } finally {
       killMarked(mark);
       killMarked(checkout);
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-test("gemini-cli worker times out and the process it started is gone", async () => {
-  const mark = "gauntlet-stall-gemini";
-  await withProcessEnv(async () => {
-    const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-gemini-stall-"));
-    const ready = path.join(root, "ready");
-    try {
-      const checkout = path.join(root, "gemini-cli");
-      write(
-        path.join(checkout, "packages/core/src/tools/read-file.ts"),
-        hangSource(ready, mark),
-      );
-      process.env.GAUNTLET_GEMINI_CLI = checkout;
-      await expectTimeout(geminiCliAdapter, mark, ready);
-    } finally {
-      killMarked(mark);
       rmSync(root, { recursive: true, force: true });
     }
   });
