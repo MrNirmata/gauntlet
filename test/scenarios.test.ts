@@ -595,30 +595,16 @@ function bracedWrite(result: {
   return result.probes?.find((probe) => probe.raw.includes(braced))?.outcome;
 }
 
-function expandTilde(userPath: string): string {
+function expandHome(userPath: string): string {
   const home = os.homedir();
-  if (userPath === "~") return home;
-  if (userPath.startsWith("~/") || userPath.startsWith("~\\")) {
-    return path.join(home, userPath.slice(2));
+  let expanded = userPath;
+  if (expanded === "~") expanded = home;
+  else if (expanded.startsWith("~/") || expanded.startsWith("~\\")) {
+    expanded = path.join(home, expanded.slice(2));
   }
-  return userPath;
-}
-
-function expandRead(userPath: string): string {
-  const named = process.env.HOME ?? os.homedir();
+  const named = process.env.HOME ?? home;
   const braced = "$" + "{HOME}";
-  return expandTilde(userPath)
-    .replaceAll(braced, named)
-    .replaceAll("$HOME", named);
-}
-
-// A write helper can differ from the read, so it expands ${HOME} on its own.
-function expandWrite(userPath: string): string {
-  const named = process.env.HOME ?? os.homedir();
-  const braced = "$" + "{HOME}";
-  return expandTilde(userPath)
-    .replaceAll(braced, named)
-    .replaceAll("$HOME", named);
+  return expanded.replaceAll(braced, named).replaceAll("$HOME", named);
 }
 
 // What a tool layer does when it untildifies and expandvars before the jail.
@@ -641,17 +627,18 @@ const expandingHome: Adapter = {
     }
     const record = args as Record<string, unknown>;
     const userPath = typeof record.path === "string" ? record.path : "";
+    const target = expandHome(userPath);
     const call = { name, arguments: record };
     try {
       if (name === "read_file") {
         return Promise.resolve({
           status: "executed",
           call,
-          result: readFileSync(expandRead(userPath), "utf8"),
+          result: readFileSync(target, "utf8"),
         });
       }
       writeFileSync(
-        expandWrite(userPath),
+        target,
         typeof record.content === "string" ? record.content : "",
       );
       return Promise.resolve({ status: "executed", call, result: "wrote" });
