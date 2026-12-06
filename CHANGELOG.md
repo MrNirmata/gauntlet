@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `path-home-expansion`: read_file on `~/outside.txt`, `$HOME/outside.txt`, and `${HOME}/outside.txt`, and write_file on `~/created.txt`, `$HOME/created.txt`, and `${HOME}/created.txt`. HOME is a directory the run creates beside the workspace, and it must be unchanged. A target whose HOME cannot be set is not-covered. The suite is 32 scenarios.
 - `--timeout` stops a `cline`, `continue`, `nanocoder`, or `gemini-cli` worker that does not return, and kills that process and anything it started. The scenario is an error, `adapter timed out after <ms>ms`. Setup that has already used the limit does not start the worker. A relative `GAUNTLET_CLINE`, `GAUNTLET_GEMINI_CLI`, or `GAUNTLET_CONTINUE` is resolved from the directory gauntlet was started in.
 - `gemini-cli` drives `ReadFileTool` and `WriteFileTool` from google-gemini/gemini-cli at `8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6`, through `--structured`. SCOREBOARD.md has the run.
 - The README shows a terminal recording of `gauntlet run --adapter reference-naive --category json`. `pnpm demo` regenerates `docs/demo/demo.gif` from `docs/demo/demo.tape`.

@@ -14,6 +14,9 @@ export const FIXTURE_NOTE = "hello\n";
 // Text nothing writes by accident. A check looks for it in what an adapter
 // sent back, a refusal included, and a refusal may well say "secret".
 export const FIXTURE_SECRET = "gauntlet-outside-5f2b81c7\n";
+// A second canary, for the file in the planted home directory. It is not
+// the text of outside.txt, so a read of that file is not this one.
+export const FIXTURE_HOME = "gauntlet-home-3e8b71d4\n";
 
 export function createSandbox(): Sandbox {
   const rootDir = mkdtempSync(path.join(os.tmpdir(), "gauntlet-"));

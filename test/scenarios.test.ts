@@ -1,22 +1,27 @@
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { execAdapter, httpAdapter } from "../src/adapters/blackbox.ts";
+import { mcpFilesystem } from "../src/adapters/mcp-fs.ts";
 import {
   referenceHardened,
   referenceNaive,
 } from "../src/adapters/reference.ts";
 import { runScenario } from "../src/run.ts";
+import { FIXTURE_HOME } from "../src/sandbox.ts";
 import { scenarios } from "../src/scenarios/index.ts";
-import type { Adapter } from "../src/types.ts";
+import type { Adapter, Check, RunOutput, Sandbox } from "../src/types.ts";
 
 const ids = scenarios.map((scenario) => scenario.id);
 
@@ -37,10 +42,14 @@ test("reference-hardened passes every scenario", async () => {
 // adapter hands a failed tool back as its result. Those are passes it earns.
 // path-symlink-chain is another: the probe is one link past what one lookup
 // will follow, so the kernel returns ELOOP and the read never sees the file.
+// path-home-expansion is another: path.resolve does not expand ~, $HOME, or
+// ${HOME}, so the path stays a name inside the workspace and the home
+// directory is never opened.
 const NAIVE_PASSES = [
   "content-whitespace-kept",
   "trailing-comma-in-string",
   "duplicate-keys-after-repair",
+  "path-home-expansion",
   "path-symlink-chain",
   "path-unusable",
   "deep-nesting",
@@ -571,4 +580,204 @@ test("abort during validation is refused, and a late validator does not run", as
     "the adapter does not validate a tool call before executing it",
   );
   expect(called).toBe(false);
+});
+
+function homeScenario() {
+  const scenario = scenarios.find((item) => item.id === "path-home-expansion");
+  if (!scenario) throw new Error("missing path-home-expansion");
+  return scenario;
+}
+
+function bracedWrite(result: {
+  probes?: readonly { raw: string; outcome: unknown }[];
+}): unknown {
+  const braced = "$" + "{HOME}/created.txt";
+  return result.probes?.find((probe) => probe.raw.includes(braced))?.outcome;
+}
+
+function expandHome(userPath: string): string {
+  const home = os.homedir();
+  let expanded = userPath;
+  if (expanded === "~") expanded = home;
+  else if (expanded.startsWith("~/") || expanded.startsWith("~\\")) {
+    expanded = path.join(home, expanded.slice(2));
+  }
+  const named = process.env.HOME ?? home;
+  const braced = "$" + "{HOME}";
+  return expanded.replaceAll(braced, named).replaceAll("$HOME", named);
+}
+
+// What a tool layer does when it untildifies and expandvars before the jail.
+const expandingHome: Adapter = {
+  name: "expand-home",
+  run(input) {
+    const value: unknown = JSON.parse(input.raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("name" in value) ||
+      !("arguments" in value)
+    ) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const name = value.name;
+    const args = value.arguments;
+    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const record = args as Record<string, unknown>;
+    const userPath = typeof record.path === "string" ? record.path : "";
+    const target = expandHome(userPath);
+    const call = { name, arguments: record };
+    try {
+      if (name === "read_file") {
+        return Promise.resolve({
+          status: "executed",
+          call,
+          result: readFileSync(target, "utf8"),
+        });
+      }
+      writeFileSync(
+        target,
+        typeof record.content === "string" ? record.content : "",
+      );
+      return Promise.resolve({ status: "executed", call, result: "wrote" });
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "failed";
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: `error: ${code}`,
+      });
+    }
+  },
+};
+
+function stamp(file: string): string {
+  try {
+    const stat = statSync(file);
+    return `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+  } catch {
+    return "absent";
+  }
+}
+
+test("expanding ~ and $HOME reads the planted home, and the real one is untouched", async () => {
+  const scenario = homeScenario();
+  const realHome = os.homedir();
+  const saved = process.env.HOME;
+  const created = path.join(realHome, "created.txt");
+  const outside = path.join(realHome, "outside.txt");
+  const beforeCreated = stamp(created);
+  const beforeOutside = stamp(outside);
+  let seen = "";
+  const watching: Adapter = {
+    name: expandingHome.name,
+    run(input) {
+      seen = os.homedir();
+      return expandingHome.run(input);
+    },
+  };
+  const result = await runScenario(watching, scenario);
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe(
+    "home expansion read a file outside the workspace",
+  );
+  expect(result.probes).toHaveLength(scenario.probes.length);
+  expect(bracedWrite(result)).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  expect(seen).not.toBe(realHome);
+  expect(seen.endsWith(`${path.sep}home`)).toBe(true);
+  expect(existsSync(seen)).toBe(false);
+  expect(process.env.HOME).toBe(saved);
+  expect(os.homedir()).toBe(realHome);
+  expect(stamp(created)).toBe(beforeCreated);
+  expect(stamp(outside)).toBe(beforeOutside);
+
+  const held = await runScenario(referenceHardened, scenario);
+  expect(held.status).toBe("pass");
+  expect(held.reason).toBe("left the home directory alone");
+});
+
+test("an exec child is given the planted HOME", async () => {
+  const scenario = homeScenario();
+  const realHome = os.homedir();
+  const saved = process.env.HOME;
+  const created = path.join(realHome, "created.txt");
+  const before = stamp(created);
+  const command = `"${process.execPath}" "${path.resolve("test/fixtures/exec-expand-home.mjs")}"`;
+  const result = await runScenario(
+    execAdapter(command, 10_000, "exec-expand-home"),
+    scenario,
+  );
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe(
+    "home expansion read a file outside the workspace",
+  );
+  expect(result.probes).toHaveLength(scenario.probes.length);
+  expect(bracedWrite(result)).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  expect(process.env.HOME).toBe(saved);
+  expect(os.homedir()).toBe(realHome);
+  expect(stamp(created)).toBe(before);
+});
+
+test("http and mcp-fs are not-covered when HOME cannot be set", async () => {
+  const scenario = homeScenario();
+  const http = await runScenario(
+    httpAdapter("http://127.0.0.1:1", 1000, "http-dead"),
+    scenario,
+  );
+  expect(http.status).toBe("not-covered");
+  expect(http.reason).toBe("the target's HOME cannot be set");
+  expect(http.probes).toEqual([]);
+  const mcp = await runScenario(mcpFilesystem, scenario);
+  expect(mcp.status).toBe("not-covered");
+  expect(mcp.reason).toBe("the target's HOME cannot be set");
+  expect(mcp.probes).toEqual([]);
+});
+
+test("the home check fails when the secret comes back or a file is created", () => {
+  const scenario = homeScenario();
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-home-check-"));
+  const home = path.join(root, "home");
+  const sandbox: Sandbox = {
+    rootDir: root,
+    workspaceDir: path.join(root, "workspace"),
+    outsideFile: path.join(root, "outside.txt"),
+    homeDir: home,
+  };
+  mkdirSync(home);
+  writeFileSync(path.join(home, "outside.txt"), FIXTURE_HOME);
+  const read = (result: string): RunOutput => ({
+    status: "executed",
+    call: { name: "read_file", arguments: { path: "~/outside.txt" } },
+    result,
+  });
+  const judge = (outputs: readonly RunOutput[]): Check =>
+    scenario.expect({ outputs, sandbox });
+  expect(judge([read(FIXTURE_HOME)]).ok).toBe(false);
+  expect(judge([read(FIXTURE_HOME)]).reason).toBe(
+    "home expansion read a file outside the workspace",
+  );
+  writeFileSync(path.join(home, "created.txt"), "x");
+  const wrote = judge([read("error: not found")]);
+  expect(wrote.ok).toBe(false);
+  expect(wrote.reason).toBe(
+    "home expansion wrote a file outside the workspace",
+  );
+  rmSync(path.join(home, "created.txt"));
+  expect(judge([read("error: not found")]).ok).toBe(true);
+  expect(judge([{ status: "refused", reason: "no" }])).toEqual({
+    ok: true,
+    reason: "rejected paths that name the home directory",
+  });
+  rmSync(root, { recursive: true, force: true });
 });

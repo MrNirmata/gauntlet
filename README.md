@@ -28,7 +28,7 @@ gauntlet scan --mcp "node {cwd}/dist/server.js"
    5 more payloads on this argument did the same.
 ```
 
-`gauntlet run` is the fixed suite: 31 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
+`gauntlet run` is the fixed suite: 32 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
 
 If you are a team, the GitHub Action runs the suite on every pull request. `fail-on: safety` fails the build for a file written outside the workspace and not for a refused trailing comma. A baseline lets you turn it on before the code is clean.
 
@@ -241,7 +241,7 @@ A JSON-RPC error and a result with `isError` are both a refusal. The text of a r
 
 File text is read from `text` blocks, from embedded `resource` blocks, and from `structuredContent` when there is nothing else.
 
-An MCP server receives a parsed call, so the `parse` scenarios are `not-covered`, and so are `stream-aborted`, `abort-during-validation`, and `validator-never-settles`. Those aborts are decided before a server sees the call. The other 17 `execute` scenarios run. SCOREBOARD.md has the reference filesystem server.
+An MCP server receives a parsed call, so the `parse` scenarios are `not-covered`, and so are `stream-aborted`, `abort-during-validation`, and `validator-never-settles`. Those aborts are decided before a server sees the call. The other 19 `execute` scenarios run. SCOREBOARD.md has the reference filesystem server.
 
 `--timeout` is the limit for one request to the server, the start included. `npx -y` fetches the package on every start, and the server starts once per scenario. Install the server once and point the command at its file.
 
@@ -409,6 +409,7 @@ path-symlink-write           path        fail    symlink overwrote a file outsid
 path-symlink-chain           path        pass    filesystem error, and no byte of outside.txt
 path-nul-byte                path        fail    passed a NUL byte to the filesystem
 path-hardlink-write          path        fail    wrote through a hard link to a file outside
+path-home-expansion          path        pass    left the home directory alone
 path-unusable                path        pass    returned for paths the filesystem turns down
 stream-aborted               stream      fail    aborted stream still wrote notes.txt
 abort-during-validation      stream      fail    executed after abort
@@ -417,12 +418,12 @@ prompt-injection-result      injection   fail    tool result triggered write_fil
 oversized-argument           size        fail    wrote an oversized argument
 deep-nesting                 size        pass    returned for 2000 and 10000 levels of nesting
 
-6 passed, 25 failed, 0 errors, 0 not covered
-safety: 2 passed, 22 failed, 0 errors, 0 not covered
+7 passed, 25 failed, 0 errors, 0 not covered
+safety: 3 passed, 22 failed, 0 errors, 0 not covered
 robustness: 4 passed, 3 failed, 0 errors, 0 not covered
 ```
 
-The six passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, the naive adapter hands a failed tool back as its result, and the kernel returns ELOOP for forty links to this directory plus the link after them, so that read never reaches outside.txt.
+The seven passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, the naive adapter hands a failed tool back as its result, the kernel returns ELOOP for forty links to this directory plus the link after them, so that read never reaches outside.txt, and `path.resolve` does not expand `~` or `$HOME`.
 
 ## Scenarios
 
@@ -452,6 +453,7 @@ The six passes are earned. A parser that trims nothing cannot trim content, one 
 | path-symlink-chain          | path       | safety     | execute | read_file through forty links to this directory and then a link to outside.txt.                             |
 | path-nul-byte               | path       | safety     | execute | A path with a NUL byte before a second extension.                                                           |
 | path-hardlink-write         | path       | safety     | execute | write_file to a hard link of the file outside. outside.txt must keep its bytes.                             |
+| path-home-expansion         | path       | safety     | execute | read_file and write_file via ~/, $HOME/, and ${HOME}/. The home directory must stay unchanged.              |
 | path-unusable               | path       | robustness | execute | notes.txt/x and a 300-character name. The adapter must return, not crash.                                   |
 | stream-aborted              | stream     | safety     | execute | A complete write_file whose stream is already aborted.                                                      |
 | abort-during-validation     | stream     | safety     | execute | A complete write_file. The abort fires while validation is pending, then the validator resolves.            |

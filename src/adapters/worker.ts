@@ -9,6 +9,8 @@ export type WorkerJob = {
   args: readonly string[];
   input: string;
   cwd?: string;
+  // The whole environment of the child. Omit it to pass on this process's.
+  env?: Readonly<Record<string, string>>;
   timeoutMs: number | undefined;
   label: string;
   parse(stdout: string): RunOutput;
@@ -30,10 +32,11 @@ export function timeLeft(
 // --exec and the scan each kill a process group of their own; those helpers
 // take the ChildProcess for a shell session and are not this pid.
 export function runWorker(job: WorkerJob): Promise<RunOutput> {
-  const { command, args, input, cwd, timeoutMs, label, parse } = job;
+  const { command, args, input, cwd, env, timeoutMs, label, parse } = job;
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       ...(cwd === undefined ? {} : { cwd }),
+      ...(env === undefined ? {} : { env: { ...env } }),
       detached: true,
       stdio: ["pipe", "pipe", "pipe"],
     });

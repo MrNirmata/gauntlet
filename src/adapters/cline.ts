@@ -15,6 +15,7 @@ const CLINE_COMMIT = "d92f9393acec3f7f6d8b2bdf59f2c7e1d23ccb87";
 // those files at CLINE_COMMIT. Nothing is cloned and nothing is fetched.
 export const clineAdapter: Adapter = {
   name: "cline",
+  environment: "child",
   run(input) {
     const started = Date.now();
     if (input.aborted) {
@@ -37,6 +38,7 @@ export const clineAdapter: Adapter = {
       args: [worker, checkout],
       input: jobText(input),
       cwd: input.sandboxDir,
+      ...(input.env === undefined ? {} : { env: input.env }),
       timeoutMs,
       label: "cline",
       parse: readOutput,

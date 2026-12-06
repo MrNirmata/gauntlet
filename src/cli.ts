@@ -1209,11 +1209,15 @@ async function resolveRunAdapter(
   if (!adapter || flags.name === undefined) return adapter;
   // A renamed adapter is the same adapter. Keep runWhileValidating, or a
   // scenario that aborts during validation is not-covered under --name.
+  // Keep environment, or a planted HOME is applied to a target that cannot
+  // take one.
   const validate = adapter.runWhileValidating?.bind(adapter);
+  const environment = adapter.environment;
   return {
     name: flags.name,
     run: (input) => adapter.run(input),
     ...(validate === undefined ? {} : { runWhileValidating: validate }),
+    ...(environment === undefined ? {} : { environment }),
     close: () => adapter.close?.() ?? Promise.resolve(),
   };
 }

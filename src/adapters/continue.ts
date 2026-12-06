@@ -22,6 +22,7 @@ const CONTINUE_PACKAGES = [
 // (core/tools/implementations/createNewFile.ts). The worker supplies the IDE.
 export const continueAdapter: Adapter = {
   name: "continue",
+  environment: "child",
   run(input) {
     const started = Date.now();
     if (input.aborted) {
@@ -49,6 +50,7 @@ export const continueAdapter: Adapter = {
       ],
       input: jobText(input),
       cwd: checkout,
+      ...(input.env === undefined ? {} : { env: input.env }),
       timeoutMs,
       label: "continue",
       parse: readOutput,

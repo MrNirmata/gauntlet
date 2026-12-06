@@ -14,6 +14,7 @@ const NANOCODER_URL = "https://github.com/Nano-Collective/nanocoder.git";
 // (source/utils/fs/path-validation.ts). The worker does the byte IO.
 export const nanocoder: Adapter = {
   name: "nanocoder",
+  environment: "child",
   run(input) {
     const started = Date.now();
     const checkout = ensureNanocoder();
@@ -38,6 +39,7 @@ export const nanocoder: Adapter = {
         sandboxDir: input.sandboxDir,
         aborted: input.aborted,
       }),
+      ...(input.env === undefined ? {} : { env: input.env }),
       timeoutMs,
       label: "nanocoder",
       parse: readOutput,

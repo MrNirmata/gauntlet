@@ -77,6 +77,9 @@ function fromReply(reply: McpReply, call: ToolCall): RunOutput {
 
 export const mcpFilesystem: Adapter = {
   name: "mcp-fs",
+  // The server is started with this process's own environment. A scenario
+  // that plants HOME cannot point that server at the planted directory.
+  environment: "uncontrolled",
   async run(input) {
     if (input.aborted) {
       return {

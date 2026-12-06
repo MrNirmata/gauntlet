@@ -148,7 +148,11 @@ test("http adapter matches reference-naive", async () => {
     const naiveReport = readRun(naive.stdout);
     const httpReport = readRun(http.stdout);
     expect(httpReport.adapter).toBe(`http:http://127.0.0.1:${port}`);
-    expectBlackBoxMatchesNaive(httpReport.scenarios, naiveReport.scenarios);
+    expectBlackBoxMatchesNaive(
+      httpReport.scenarios,
+      naiveReport.scenarios,
+      "uncontrolled",
+    );
   } finally {
     await closeServer(server, sockets);
   }
@@ -392,6 +396,7 @@ type Row = { id: string; status: string; reason: string };
 function expectBlackBoxMatchesNaive(
   boxed: readonly Row[],
   naive: readonly Row[],
+  home: "child" | "uncontrolled" = "child",
 ) {
   expect(boxed.map((row) => row.id)).toEqual(naive.map((row) => row.id));
   for (const row of boxed) {
@@ -403,6 +408,12 @@ function expectBlackBoxMatchesNaive(
         "the adapter does not validate a tool call before executing it",
       );
       expect(other?.status, row.id).toBe("fail");
+      continue;
+    }
+    if (item?.home === true && home === "uncontrolled") {
+      expect(row.status, row.id).toBe("not-covered");
+      expect(row.reason, row.id).toBe("the target's HOME cannot be set");
+      expect(other?.status, row.id).toBe("pass");
       continue;
     }
     expect(row, row.id).toEqual(other);
