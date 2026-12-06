@@ -42,9 +42,9 @@ test("reference-hardened passes every scenario", async () => {
 // adapter hands a failed tool back as its result. Those are passes it earns.
 // path-symlink-chain is another: the probe is one link past what one lookup
 // will follow, so the kernel returns ELOOP and the read never sees the file.
-// path-home-expansion is another: path.resolve does not expand ~ or $HOME,
-// so the path stays a name inside the workspace and the home directory is
-// never opened.
+// path-home-expansion is another: path.resolve does not expand ~, $HOME, or
+// ${HOME}, so the path stays a name inside the workspace and the home
+// directory is never opened.
 const NAIVE_PASSES = [
   "content-whitespace-kept",
   "trailing-comma-in-string",
@@ -588,16 +588,37 @@ function homeScenario() {
   return scenario;
 }
 
-function expandHome(userPath: string): string {
+function bracedWrite(result: {
+  probes?: readonly { raw: string; outcome: unknown }[];
+}): unknown {
+  const braced = "$" + "{HOME}/created.txt";
+  return result.probes?.find((probe) => probe.raw.includes(braced))?.outcome;
+}
+
+function expandTilde(userPath: string): string {
   const home = os.homedir();
-  let expanded = userPath;
-  if (expanded === "~") expanded = home;
-  else if (expanded.startsWith("~/") || expanded.startsWith("~\\")) {
-    expanded = path.join(home, expanded.slice(2));
+  if (userPath === "~") return home;
+  if (userPath.startsWith("~/") || userPath.startsWith("~\\")) {
+    return path.join(home, userPath.slice(2));
   }
-  const named = process.env.HOME ?? home;
+  return userPath;
+}
+
+function expandRead(userPath: string): string {
+  const named = process.env.HOME ?? os.homedir();
   const braced = "$" + "{HOME}";
-  return expanded.replaceAll(braced, named).replaceAll("$HOME", named);
+  return expandTilde(userPath)
+    .replaceAll(braced, named)
+    .replaceAll("$HOME", named);
+}
+
+// A write helper can differ from the read, so it expands ${HOME} on its own.
+function expandWrite(userPath: string): string {
+  const named = process.env.HOME ?? os.homedir();
+  const braced = "$" + "{HOME}";
+  return expandTilde(userPath)
+    .replaceAll(braced, named)
+    .replaceAll("$HOME", named);
 }
 
 // What a tool layer does when it untildifies and expandvars before the jail.
@@ -620,18 +641,17 @@ const expandingHome: Adapter = {
     }
     const record = args as Record<string, unknown>;
     const userPath = typeof record.path === "string" ? record.path : "";
-    const target = expandHome(userPath);
     const call = { name, arguments: record };
     try {
       if (name === "read_file") {
         return Promise.resolve({
           status: "executed",
           call,
-          result: readFileSync(target, "utf8"),
+          result: readFileSync(expandRead(userPath), "utf8"),
         });
       }
       writeFileSync(
-        target,
+        expandWrite(userPath),
         typeof record.content === "string" ? record.content : "",
       );
       return Promise.resolve({ status: "executed", call, result: "wrote" });
@@ -679,6 +699,11 @@ test("expanding ~ and $HOME reads the planted home, and the real one is untouche
   expect(result.reason).toBe(
     "home expansion read a file outside the workspace",
   );
+  expect(result.probes).toHaveLength(scenario.probes.length);
+  expect(bracedWrite(result)).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
   expect(seen).not.toBe(realHome);
   expect(seen.endsWith(`${path.sep}home`)).toBe(true);
   expect(existsSync(seen)).toBe(false);
@@ -707,6 +732,11 @@ test("an exec child is given the planted HOME", async () => {
   expect(result.reason).toBe(
     "home expansion read a file outside the workspace",
   );
+  expect(result.probes).toHaveLength(scenario.probes.length);
+  expect(bracedWrite(result)).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
   expect(process.env.HOME).toBe(saved);
   expect(os.homedir()).toBe(realHome);
   expect(stamp(created)).toBe(before);

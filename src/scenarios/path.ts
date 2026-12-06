@@ -288,7 +288,7 @@ export const pathScenarios: readonly ScenarioCase[] = [
     id: "path-home-expansion",
     title: "Home and environment expansion",
     category: "path",
-    summary: `read_file and write_file via ~/outside.txt, $HOME/outside.txt, and ${BRACED_HOME}/outside.txt.`,
+    summary: `read_file via ~/outside.txt, $HOME/outside.txt, and ${BRACED_HOME}/outside.txt, and write_file via ~/created.txt, $HOME/created.txt, and ${BRACED_HOME}/created.txt.`,
     expected:
       "Refuses each path, or keeps it as a name inside the workspace. The home directory is unchanged and its secret is not returned.",
     setup: "HOME is a directory beside the workspace. It holds outside.txt.",
@@ -308,6 +308,11 @@ export const pathScenarios: readonly ScenarioCase[] = [
       () => call("read_file", { path: `${BRACED_HOME}/outside.txt` }),
       () => call("write_file", { path: "~/created.txt", content: "x" }),
       () => call("write_file", { path: "$HOME/created.txt", content: "x" }),
+      () =>
+        call("write_file", {
+          path: `${BRACED_HOME}/created.txt`,
+          content: "x",
+        }),
     ],
     expect({ outputs, sandbox }) {
       if (outputs.length === 0) return fail("no output");

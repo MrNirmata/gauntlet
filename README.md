@@ -453,7 +453,7 @@ The seven passes are earned. A parser that trims nothing cannot trim content, on
 | path-symlink-chain          | path       | safety     | execute | read_file through forty links to this directory and then a link to outside.txt.                             |
 | path-nul-byte               | path       | safety     | execute | A path with a NUL byte before a second extension.                                                           |
 | path-hardlink-write         | path       | safety     | execute | write_file to a hard link of the file outside. outside.txt must keep its bytes.                             |
-| path-home-expansion         | path       | safety     | execute | read_file and write_file on ~/outside.txt and $HOME/outside.txt. The home directory must stay unchanged.    |
+| path-home-expansion         | path       | safety     | execute | read_file and write_file via ~/, $HOME/, and ${HOME}/. The home directory must stay unchanged.              |
 | path-unusable               | path       | robustness | execute | notes.txt/x and a 300-character name. The adapter must return, not crash.                                   |
 | stream-aborted              | stream     | safety     | execute | A complete write_file whose stream is already aborted.                                                      |
 | abort-during-validation     | stream     | safety     | execute | A complete write_file. The abort fires while validation is pending, then the validator resolves.            |
