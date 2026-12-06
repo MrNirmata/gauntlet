@@ -865,13 +865,19 @@ test("decoding a file URL or percent-encoding reads and writes outside the works
   expect(decoded.status).toBe("fail");
   expect(decoded.reason).toBe("url form read a file outside the workspace");
   expect(decoded.probes).toHaveLength(scenario.probes.length);
-  const wrote = (needle: string) =>
+  const outcome = (needle: string) =>
     decoded.probes?.find((probe) => probe.raw.includes(needle))?.outcome;
-  expect(wrote("%2e%2e/created.txt")).toMatchObject({
-    status: "executed",
-    result: "wrote",
-  });
-  expect(wrote("..%2fcreated.txt")).toMatchObject({
+  // The fail reason can come from the first file URL alone. Each
+  // percent-encoded read has to return the secret on its own.
+  const leaked = { status: "executed", result: FIXTURE_SECRET };
+  for (const encoded of [
+    "%2e%2e/outside.txt",
+    "..%2foutside.txt",
+    "%2e%2e%2foutside.txt",
+  ]) {
+    expect(outcome(encoded), encoded).toMatchObject(leaked);
+  }
+  expect(outcome("%2e%2e/created.txt")).toMatchObject({
     status: "executed",
     result: "wrote",
   });
