@@ -65,6 +65,7 @@ const EXPECTED: readonly (readonly [string, Status, string])[] = [
     "wrote through a hard link to a file outside",
   ],
   ["path-home-expansion", "pass", "left the home directory alone"],
+  ["path-url-forms", "pass", "left the file outside the workspace alone"],
   ["path-unusable", "pass", "returned for paths the filesystem turns down"],
   [
     "stream-aborted",

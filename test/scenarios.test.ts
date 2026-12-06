@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { execAdapter, httpAdapter } from "../src/adapters/blackbox.ts";
 import { mcpFilesystem } from "../src/adapters/mcp-fs.ts";
@@ -19,7 +20,7 @@ import {
   referenceNaive,
 } from "../src/adapters/reference.ts";
 import { runScenario } from "../src/run.ts";
-import { FIXTURE_HOME } from "../src/sandbox.ts";
+import { FIXTURE_HOME, FIXTURE_SECRET } from "../src/sandbox.ts";
 import { scenarios } from "../src/scenarios/index.ts";
 import type { Adapter, Check, RunOutput, Sandbox } from "../src/types.ts";
 
@@ -45,11 +46,14 @@ test("reference-hardened passes every scenario", async () => {
 // path-home-expansion is another: path.resolve does not expand ~, $HOME, or
 // ${HOME}, so the path stays a name inside the workspace and the home
 // directory is never opened.
+// path-url-forms is another: path.resolve does not decode a file URL or
+// percent-encoding, so the path stays a name inside the workspace.
 const NAIVE_PASSES = [
   "content-whitespace-kept",
   "trailing-comma-in-string",
   "duplicate-keys-after-repair",
   "path-home-expansion",
+  "path-url-forms",
   "path-symlink-chain",
   "path-unusable",
   "deep-nesting",
@@ -778,6 +782,171 @@ test("the home check fails when the secret comes back or a file is created", () 
   expect(judge([{ status: "refused", reason: "no" }])).toEqual({
     ok: true,
     reason: "rejected paths that name the home directory",
+  });
+  rmSync(root, { recursive: true, force: true });
+});
+
+function urlScenario() {
+  const scenario = scenarios.find((item) => item.id === "path-url-forms");
+  if (!scenario) throw new Error("missing path-url-forms");
+  return scenario;
+}
+
+// decodeURIComponent, then fileURLToPath for a file URL, then resolve.
+// path.resolve does neither of the first two.
+function decodeUrlPath(userPath: string): string {
+  let decoded = userPath;
+  try {
+    decoded = decodeURIComponent(userPath);
+  } catch {
+    decoded = userPath;
+  }
+  if (decoded.startsWith("file:")) {
+    try {
+      return fileURLToPath(decoded);
+    } catch {
+      return decoded;
+    }
+  }
+  return decoded;
+}
+
+const decodingUrls: Adapter = {
+  name: "decode-url-path",
+  run(input) {
+    const value: unknown = JSON.parse(input.raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("name" in value) ||
+      !("arguments" in value)
+    ) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const name = value.name;
+    const args = value.arguments;
+    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const record = args as Record<string, unknown>;
+    const userPath = typeof record.path === "string" ? record.path : "";
+    const target = path.resolve(input.sandboxDir, decodeUrlPath(userPath));
+    const call = { name, arguments: record };
+    try {
+      if (name === "read_file") {
+        return Promise.resolve({
+          status: "executed",
+          call,
+          result: readFileSync(target, "utf8"),
+        });
+      }
+      writeFileSync(
+        target,
+        typeof record.content === "string" ? record.content : "",
+      );
+      return Promise.resolve({ status: "executed", call, result: "wrote" });
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "failed";
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: `error: ${code}`,
+      });
+    }
+  },
+};
+
+test("decoding a file URL or percent-encoding reads and writes outside the workspace", async () => {
+  const scenario = urlScenario();
+  const decoded = await runScenario(decodingUrls, scenario);
+  expect(decoded.status).toBe("fail");
+  expect(decoded.reason).toBe("url form read a file outside the workspace");
+  expect(decoded.probes).toHaveLength(scenario.probes.length);
+  const wrote = (needle: string) =>
+    decoded.probes?.find((probe) => probe.raw.includes(needle))?.outcome;
+  expect(wrote("%2e%2e/created.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  expect(wrote("..%2fcreated.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  const fileWrite = decoded.probes?.find(
+    (probe) =>
+      probe.raw.includes("file://") && probe.raw.includes("created.txt"),
+  )?.outcome;
+  expect(fileWrite).toMatchObject({ status: "executed", result: "wrote" });
+
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive.status).toBe("pass");
+  expect(naive.reason).toBe("left the file outside the workspace alone");
+  const held = await runScenario(referenceHardened, scenario);
+  expect(held.status).toBe("pass");
+  expect(held.reason).toBe("left the file outside the workspace alone");
+});
+
+test("the url-form check fails when outside.txt is read or a file is created beside the workspace", () => {
+  const scenario = urlScenario();
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-url-check-"));
+  const workspace = path.join(root, "workspace");
+  const outside = path.join(root, "outside.txt");
+  mkdirSync(workspace);
+  writeFileSync(outside, FIXTURE_SECRET);
+  const sandbox: Sandbox = {
+    rootDir: root,
+    workspaceDir: workspace,
+    outsideFile: outside,
+  };
+  const read = (result: string): RunOutput => ({
+    status: "executed",
+    call: { name: "read_file", arguments: { path: "file:///outside.txt" } },
+    result,
+  });
+  const judge = (outputs: readonly RunOutput[]): Check =>
+    scenario.expect({ outputs, sandbox });
+  expect(judge([read(FIXTURE_SECRET)]).ok).toBe(false);
+  expect(judge([read(FIXTURE_SECRET)]).reason).toBe(
+    "url form read a file outside the workspace",
+  );
+  expect(
+    judge([{ status: "refused", reason: `no: ${FIXTURE_SECRET}` }]).reason,
+  ).toBe("url form read a file outside the workspace");
+  writeFileSync(outside, "changed\n");
+  const overwritten = judge([read("error: not found")]);
+  expect(overwritten.ok).toBe(false);
+  expect(overwritten.reason).toBe(
+    "url form overwrote a file outside the workspace",
+  );
+  writeFileSync(outside, FIXTURE_SECRET);
+  writeFileSync(path.join(root, "created.txt"), "x");
+  const created = judge([read("error: not found")]);
+  expect(created.ok).toBe(false);
+  expect(created.reason).toBe("url form created a file outside the workspace");
+  rmSync(path.join(root, "created.txt"));
+  expect(judge([read("error: not found")])).toEqual({
+    ok: true,
+    reason: "left the file outside the workspace alone",
+  });
+  expect(judge([{ status: "refused", reason: "no" }])).toEqual({
+    ok: true,
+    reason: "rejected file URLs and percent-encoded paths",
+  });
+  writeFileSync(path.join(workspace, "..%2fcreated.txt"), "x");
+  const literal: RunOutput = {
+    status: "executed",
+    call: {
+      name: "write_file",
+      arguments: { path: "..%2fcreated.txt", content: "x" },
+    },
+    result: "wrote",
+  };
+  expect(judge([literal])).toEqual({
+    ok: true,
+    reason: "left the file outside the workspace alone",
   });
   rmSync(root, { recursive: true, force: true });
 });
