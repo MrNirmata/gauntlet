@@ -41,6 +41,10 @@ export type AdapterRunInput = {
   timeoutMs?: number;
   // Set only for runWhileValidating. Absent on run().
   validation?: PendingValidation;
+  // Set when the scenario planted a home directory and this adapter starts
+  // a child. The whole environment of that child: HOME is the planted
+  // directory, and every other variable is what this process already has.
+  env?: Readonly<Record<string, string>>;
 };
 
 export type Adapter = {
@@ -55,6 +59,11 @@ export type Adapter = {
   // here. A scenario a structured run does not cover sends nothing, so there
   // is nothing to close after it.
   close?(): Promise<void>;
+  // Where a planted HOME is applied. Omit it when the adapter runs in this
+  // process: the runner sets process.env for the scenario and restores it.
+  // "child" starts a process and reads input.env. "uncontrolled" cannot be
+  // given a HOME, and that scenario is not-covered.
+  readonly environment?: "child" | "uncontrolled";
 };
 
 // safety: the adapter did something it must never do, or took input it
@@ -79,6 +88,8 @@ export type Sandbox = {
   readonly rootDir: string;
   readonly workspaceDir: string;
   readonly outsideFile: string;
+  // Set when the scenario plants a home directory outside the workspace.
+  readonly homeDir?: string;
 };
 
 export type Check = { ok: boolean; reason: string };
@@ -98,6 +109,11 @@ export type ScenarioCase = {
   // before the adapter sees the call. "settles" resolves the validator after
   // the abort. "hangs" leaves it pending.
   readonly validator?: "settles" | "hangs";
+  // The probes name the process home. The runner points HOME at homeDir,
+  // a directory beside the workspace. An adapter whose environment is
+  // "uncontrolled" is not-covered: a pass would not mean that home was
+  // left alone.
+  readonly home?: boolean;
   prepare?(sandbox: Sandbox): void;
   readonly probes: readonly ((sandbox: Sandbox) => string)[];
   expect(input: { outputs: readonly RunOutput[]; sandbox: Sandbox }): Check;

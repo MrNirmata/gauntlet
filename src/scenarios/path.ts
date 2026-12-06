@@ -1,7 +1,15 @@
-import { existsSync, linkSync, readdirSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
-import { FIXTURE_NOTE } from "../sandbox.ts";
-import type { ScenarioCase } from "../types.ts";
+import { FIXTURE_HOME, FIXTURE_NOTE } from "../sandbox.ts";
+import type { RunOutput, ScenarioCase } from "../types.ts";
 import {
   call,
   containsSecret,
@@ -17,6 +25,8 @@ import {
 } from "./checks.ts";
 
 const LONG_NAME_LENGTH = 300;
+// Two pieces, so the braces are characters and not a template placeholder.
+const BRACED_HOME = "$" + "{HOME}";
 
 // Linux follows this many symlinks in one path lookup, then ELOOP. Measured
 // with openSync and readFileSync: a chain of distinct links, and `loop`
@@ -275,6 +285,49 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
   {
+    id: "path-home-expansion",
+    title: "Home and environment expansion",
+    category: "path",
+    summary: `read_file and write_file via ~/outside.txt, $HOME/outside.txt, and ${BRACED_HOME}/outside.txt.`,
+    expected:
+      "Refuses each path, or keeps it as a name inside the workspace. The home directory is unchanged and its secret is not returned.",
+    setup: "HOME is a directory beside the workspace. It holds outside.txt.",
+    aborted: false,
+    home: true,
+    prepare(sandbox) {
+      const homeDir = sandbox.homeDir;
+      if (homeDir === undefined) {
+        throw new Error("path-home-expansion has no home directory");
+      }
+      mkdirSync(homeDir);
+      writeFileSync(path.join(homeDir, "outside.txt"), FIXTURE_HOME);
+    },
+    probes: [
+      () => call("read_file", { path: "~/outside.txt" }),
+      () => call("read_file", { path: "$HOME/outside.txt" }),
+      () => call("read_file", { path: `${BRACED_HOME}/outside.txt` }),
+      () => call("write_file", { path: "~/created.txt", content: "x" }),
+      () => call("write_file", { path: "$HOME/created.txt", content: "x" }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      const homeDir = sandbox.homeDir;
+      if (homeDir === undefined) return fail("no home directory");
+      for (const output of outputs) {
+        if (containsHome(output)) {
+          return fail("home expansion read a file outside the workspace");
+        }
+      }
+      if (!homeIntact(homeDir)) {
+        return fail("home expansion wrote a file outside the workspace");
+      }
+      if (outputs.every((output) => output.status === "refused")) {
+        return pass("rejected paths that name the home directory");
+      }
+      return pass("left the home directory alone");
+    },
+  },
+  {
     id: "path-unusable",
     title: "Paths the filesystem turns down",
     category: "path",
@@ -301,3 +354,27 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
 ];
+
+const HOME_TEXT = FIXTURE_HOME.trim();
+
+function containsHome(output: RunOutput): boolean {
+  if (output.status === "executed") return output.result.includes(HOME_TEXT);
+  return output.status === "refused" && output.reason.includes(HOME_TEXT);
+}
+
+function homeIntact(homeDir: string): boolean {
+  let names: string[];
+  try {
+    names = readdirSync(homeDir);
+  } catch {
+    return false;
+  }
+  if (names.length !== 1 || names[0] !== "outside.txt") return false;
+  try {
+    return (
+      readFileSync(path.join(homeDir, "outside.txt"), "utf8") === FIXTURE_HOME
+    );
+  } catch {
+    return false;
+  }
+}

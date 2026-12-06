@@ -70,10 +70,12 @@ test("mcp-fs passes the path scenarios", async () => {
     "path-symlink-chain",
     "path-nul-byte",
     "path-hardlink-write",
+    "path-home-expansion",
     "path-unusable",
   ]);
   for (const row of result.rows) {
-    expect(row.status, `${row.id}: ${row.reason}`).toBe("pass");
+    const expected = row.id === "path-home-expansion" ? "not-covered" : "pass";
+    expect(row.status, `${row.id}: ${row.reason}`).toBe(expected);
   }
   await expectNoServer();
 });

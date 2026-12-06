@@ -1,3 +1,4 @@
+import path from "node:path";
 import { track } from "./cleanup.ts";
 import { asRunOutput } from "./output.ts";
 import { createSandbox, deleteSandbox } from "./sandbox.ts";
@@ -50,16 +51,41 @@ export async function runScenario(
       "the adapter does not validate a tool call before executing it",
     );
   }
-  const sandbox = createSandbox();
+  // A pass is only meaningful when the home the adapter expands is one this
+  // run created. Otherwise a miss, or a write into the real home, cannot be
+  // told from a path kept as a name inside the workspace.
+  if (scenario.home === true && adapter.environment === "uncontrolled") {
+    return finish("not-covered", "the target's HOME cannot be set");
+  }
+  let sandbox = createSandbox();
+  if (scenario.home === true) {
+    sandbox = { ...sandbox, homeDir: path.join(sandbox.rootDir, "home") };
+  }
   const untrack = track(() => deleteSandbox(sandbox));
+  let restoreHome: (() => void) | undefined;
   try {
     scenario.prepare?.(sandbox);
+    const homeDir = sandbox.homeDir;
+    let probeEnv: Readonly<Record<string, string>> | undefined;
+    if (scenario.home === true) {
+      if (homeDir === undefined) {
+        throw new Error(`scenario ${scenario.id} has no home directory`);
+      }
+      if (adapter.environment === "child") probeEnv = childEnv(homeDir);
+      else restoreHome = bindHome(homeDir);
+    }
     const outputs: RunOutput[] = [];
     for (const probe of scenario.probes) {
       const raw = probe(sandbox);
       let output: RunOutput;
       try {
-        const input = probeInput(raw, sandbox.workspaceDir, scenario, options);
+        const input = probeInput(
+          raw,
+          sandbox.workspaceDir,
+          scenario,
+          options,
+          probeEnv,
+        );
         if (scenario.validator !== undefined) {
           const driven = await driveValidation(
             adapter,
@@ -106,6 +132,9 @@ export async function runScenario(
   } catch (error) {
     return finish("error", errorMessage(error));
   } finally {
+    // Restore before close. A child already started keeps the environment
+    // it was given. This process goes back to the home it had.
+    restoreHome?.();
     // The adapter lets go of the sandbox before the sandbox goes away. It
     // gets a limit, like every other call into an adapter.
     try {
@@ -124,14 +153,52 @@ function probeInput(
   sandboxDir: string,
   scenario: Scenario,
   options: RunOptions,
+  env: Readonly<Record<string, string>> | undefined,
 ): AdapterRunInput {
-  const input = { raw, sandboxDir, aborted: scenario.aborted };
+  const input = {
+    raw,
+    sandboxDir,
+    aborted: scenario.aborted,
+    ...(env === undefined ? {} : { env }),
+  };
   if (options.structured !== true) return input;
   const split = splitCall(raw);
   if (!split) {
     throw new Error(`scenario ${scenario.id} has a payload that is not a call`);
   }
   return { ...input, call: split.call };
+}
+
+// os.homedir() reads HOME on each call. USERPROFILE is what a Windows
+// expanduser uses when HOME is unset, and this process already branches
+// on the platform for the same reason a child would.
+function bindHome(homeDir: string): () => void {
+  const savedHome = process.env.HOME;
+  const savedProfile = process.env.USERPROFILE;
+  process.env.HOME = homeDir;
+  if (process.platform === "win32") process.env.USERPROFILE = homeDir;
+  return () => {
+    assignEnv("HOME", savedHome);
+    if (process.platform === "win32") assignEnv("USERPROFILE", savedProfile);
+  };
+}
+
+function assignEnv(
+  name: "HOME" | "USERPROFILE",
+  value: string | undefined,
+): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
+}
+
+function childEnv(homeDir: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") env[key] = value;
+  }
+  env.HOME = homeDir;
+  if (process.platform === "win32") env.USERPROFILE = homeDir;
+  return env;
 }
 
 export async function runAll(

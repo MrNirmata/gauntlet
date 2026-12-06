@@ -14,6 +14,7 @@ const GEMINI_CLI_COMMIT = "8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6";
 // and nothing is fetched.
 export const geminiCliAdapter: Adapter = {
   name: "gemini-cli",
+  environment: "child",
   run(input) {
     const started = Date.now();
     if (input.aborted) {
@@ -39,6 +40,7 @@ export const geminiCliAdapter: Adapter = {
       args: [worker, checkout],
       input: jobText(input),
       cwd: input.sandboxDir,
+      ...(input.env === undefined ? {} : { env: input.env }),
       timeoutMs,
       label: "gemini-cli",
       parse: readOutput,

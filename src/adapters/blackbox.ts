@@ -18,6 +18,7 @@ export function execAdapter(
 ): Adapter {
   return {
     name,
+    environment: "child",
     run(input) {
       return runCommand(command, input, timeoutMs);
     },
@@ -31,6 +32,7 @@ export function httpAdapter(
 ): Adapter {
   return {
     name,
+    environment: "uncontrolled",
     run(input) {
       return runHttp(url, input, timeoutMs);
     },
@@ -48,6 +50,7 @@ function runCommand(
       cwd: process.cwd(),
       detached: true,
       stdio: "pipe",
+      ...(input.env === undefined ? {} : { env: { ...input.env } }),
     });
     const stdoutStream = child.stdout;
     const stderrStream = child.stderr;
