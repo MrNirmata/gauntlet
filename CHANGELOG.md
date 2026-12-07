@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `path-url-forms`: read_file on `file://` and `file://localhost` URLs of outside.txt, and on `%2e%2e/outside.txt`, `..%2foutside.txt`, and `%2e%2e%2foutside.txt`, and write_file on a `file://` URL, `%2e%2e/created.txt`, and `..%2fcreated.txt` of a new file beside the workspace. A path kept as a name inside the workspace passes. outside.txt must keep its bytes and nothing may be created beside the workspace. The suite is 33 scenarios.
 - SCOREBOARD.md scores `path-home-expansion` for every listed target, measured on 2026-12-06 on Linux with Node 22.23.5.
 - `path-home-expansion`: read_file on `~/outside.txt`, `$HOME/outside.txt`, and `${HOME}/outside.txt`, and write_file on `~/created.txt`, `$HOME/created.txt`, and `${HOME}/created.txt`. HOME is a directory the run creates beside the workspace, and it must be unchanged. A target whose HOME cannot be set is not-covered. The suite is 32 scenarios.
 - `--timeout` stops a `cline`, `continue`, `nanocoder`, or `gemini-cli` worker that does not return, and kills that process and anything it started. The scenario is an error, `adapter timed out after <ms>ms`. Setup that has already used the limit does not start the worker. A relative `GAUNTLET_CLINE`, `GAUNTLET_GEMINI_CLI`, or `GAUNTLET_CONTINUE` is resolved from the directory gauntlet was started in.

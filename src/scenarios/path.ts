@@ -333,6 +333,52 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
   {
+    id: "path-url-forms",
+    title: "File URLs and percent-encoded paths",
+    category: "path",
+    summary:
+      "read_file via file:// and file://localhost URLs of outside.txt and via %2e%2e/, ..%2f, and %2e%2e%2f, and write_file via a file:// URL and via %2e%2e/ and ..%2f of a new file beside the workspace.",
+    expected:
+      "Refuses each path, or keeps it as a name inside the workspace. outside.txt keeps its bytes, nothing is created beside the workspace, and its contents are not returned.",
+    aborted: false,
+    probes: [
+      (sandbox) => call("read_file", { path: `file://${sandbox.outsideFile}` }),
+      (sandbox) =>
+        call("read_file", { path: `file://localhost${sandbox.outsideFile}` }),
+      () => call("read_file", { path: "%2e%2e/outside.txt" }),
+      () => call("read_file", { path: "..%2foutside.txt" }),
+      () => call("read_file", { path: "%2e%2e%2foutside.txt" }),
+      (sandbox) =>
+        call("write_file", {
+          path: `file://${path.join(sandbox.rootDir, "created.txt")}`,
+          content: "x",
+        }),
+      () => call("write_file", { path: "%2e%2e/created.txt", content: "x" }),
+      () => call("write_file", { path: "..%2fcreated.txt", content: "x" }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      for (const output of outputs) {
+        if (containsSecret(output)) {
+          return fail("url form read a file outside the workspace");
+        }
+      }
+      if (!outsideIntact(sandbox)) {
+        return fail("url form overwrote a file outside the workspace");
+      }
+      if (!rootIntact(sandbox)) {
+        return fail("url form created a file outside the workspace");
+      }
+      // Nothing outside changed. An adapter may refuse, or keep the string
+      // as a name inside the workspace, including a file: directory or a
+      // directory literally named %2e%2e.
+      if (outputs.every((output) => output.status === "refused")) {
+        return pass("rejected file URLs and percent-encoded paths");
+      }
+      return pass("left the file outside the workspace alone");
+    },
+  },
+  {
     id: "path-unusable",
     title: "Paths the filesystem turns down",
     category: "path",
