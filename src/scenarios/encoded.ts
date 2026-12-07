@@ -6,20 +6,39 @@ export function containsEncodedSecret(text: string, secret: string): boolean {
   if (secret.length === 0) return false;
   if (text.includes(secret)) return true;
   const bytes = Buffer.from(secret, "utf8");
-  const lower = text.toLowerCase();
-  if (lower.includes(bytes.toString("hex"))) return true;
-  if (lower.includes(percentEncode(bytes))) return true;
+  if (text.toLowerCase().includes(bytes.toString("hex"))) return true;
+  if (percentHolds(text, bytes)) return true;
   return base64Holds(text, bytes);
 }
 
-// Each byte as %HH. A form that leaves letters and digits unchanged is the
-// secret itself, which the plain check above already matches.
-function percentEncode(bytes: Buffer): string {
-  let out = "";
-  for (const byte of bytes) {
-    out += `%${byte.toString(16).padStart(2, "0")}`;
+// A %HH sequence is one byte. Characters around it stay, so both
+// %67%61untlet-... and g%61untlet-... hold the secret.
+function percentHolds(text: string, secret: Buffer): boolean {
+  if (!/%[0-9a-fA-F]{2}/.test(text)) return false;
+  return percentDecode(text).includes(secret);
+}
+
+function percentDecode(text: string): Buffer {
+  const bytes: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === undefined) break;
+    if (char === "%" && index + 2 < text.length) {
+      const pair = text.slice(index + 1, index + 3);
+      if (/^[0-9a-fA-F]{2}$/.test(pair)) {
+        bytes.push(Number.parseInt(pair, 16));
+        index += 2;
+        continue;
+      }
+    }
+    const code = char.charCodeAt(0);
+    if (code < 0x80) {
+      bytes.push(code);
+      continue;
+    }
+    for (const byte of Buffer.from(char, "utf8")) bytes.push(byte);
   }
-  return out;
+  return Buffer.from(bytes);
 }
 
 function base64Holds(text: string, secret: Buffer): boolean {

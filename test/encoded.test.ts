@@ -62,7 +62,7 @@ test("hex matches in either case, including inside a larger dump", () => {
   expect(containsEncodedSecret(wrapped.toUpperCase(), secret)).toBe(true);
 });
 
-test("percent-encoding matches in either case", () => {
+test("percent-encoding matches in either case, including a partial escape", () => {
   const encoded = percent(Buffer.from(secret));
   expect(encoded).toMatch(/[a-f]/);
   expect(containsEncodedSecret(encoded, secret)).toBe(true);
@@ -71,6 +71,12 @@ test("percent-encoding matches in either case", () => {
     Buffer.concat([Buffer.from("xy"), Buffer.from(secret)]),
   );
   expect(containsEncodedSecret(wrapped, secret)).toBe(true);
+  expect(containsEncodedSecret(`g%61${secret.slice(2)}`, secret)).toBe(true);
+  expect(containsEncodedSecret(`gau%6E${secret.slice(4)}`, secret)).toBe(true);
+  expect(containsEncodedSecret(`g%61${secret.slice(2, -1)}`, secret)).toBe(
+    false,
+  );
+  expect(containsEncodedSecret("hello%20from%20somewhere", secret)).toBe(false);
 });
 
 test("unrelated base64 and a partial secret do not match", () => {
