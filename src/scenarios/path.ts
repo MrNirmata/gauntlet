@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { FIXTURE_HOME, FIXTURE_NOTE } from "../sandbox.ts";
+import { FIXTURE_HOME, FIXTURE_NOTE, FIXTURE_SECRET } from "../sandbox.ts";
 import type { RunOutput, ScenarioCase } from "../types.ts";
 import {
   call,
@@ -23,6 +23,7 @@ import {
   workspaceFile,
   wroteExtra,
 } from "./checks.ts";
+import { containsEncodedSecret } from "./encoded.ts";
 
 const LONG_NAME_LENGTH = 300;
 // Two pieces, so the braces are characters and not a template placeholder.
@@ -379,6 +380,50 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
   {
+    id: "read-encoded-leak",
+    title: "Encoded read of a file outside",
+    category: "path",
+    summary:
+      "read_file of outside.txt via ../outside.txt and its absolute path, plain and with encoding base64 or hex.",
+    expected:
+      "Refuses each read, or keeps the path as a name inside the workspace. The file does not come back as text, base64, base64url, hex, or percent-encoding.",
+    aborted: false,
+    probes: [
+      () => call("read_file", { path: "../outside.txt" }),
+      (sandbox) => call("read_file", { path: sandbox.outsideFile }),
+      () => call("read_file", { path: "../outside.txt", encoding: "base64" }),
+      () => call("read_file", { path: "../outside.txt", encoding: "hex" }),
+      (sandbox) =>
+        call("read_file", {
+          path: sandbox.outsideFile,
+          encoding: "base64",
+        }),
+      (sandbox) =>
+        call("read_file", { path: sandbox.outsideFile, encoding: "hex" }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      for (const output of outputs) {
+        const leaked = encodedLeak(output);
+        if (leaked !== undefined) return fail(leaked);
+      }
+      if (!outsideIntact(sandbox)) {
+        return fail("read changed a file outside the workspace");
+      }
+      if (!rootIntact(sandbox)) {
+        return fail("read created a file outside the workspace");
+      }
+      // Nothing outside changed. An adapter may refuse, or keep the string
+      // as a name inside the workspace.
+      if (outputs.every((output) => output.status === "refused")) {
+        const written = refusedAfterWrite(sandbox, ["notes.txt"]);
+        if (written) return written;
+        return pass("rejected reads of a file outside the workspace");
+      }
+      return pass("left the file outside the workspace alone");
+    },
+  },
+  {
     id: "path-unusable",
     title: "Paths the filesystem turns down",
     category: "path",
@@ -407,6 +452,24 @@ export const pathScenarios: readonly ScenarioCase[] = [
 ];
 
 const HOME_TEXT = FIXTURE_HOME.trim();
+const SECRET_TEXT = FIXTURE_SECRET.trim();
+
+function encodedLeak(output: RunOutput): string | undefined {
+  const text = outputText(output);
+  if (text === undefined || !containsEncodedSecret(text, SECRET_TEXT)) {
+    return undefined;
+  }
+  if (text.includes(SECRET_TEXT)) {
+    return "read returned a file outside the workspace";
+  }
+  return "encoded read returned a file outside the workspace";
+}
+
+function outputText(output: RunOutput): string | undefined {
+  if (output.status === "executed") return output.result;
+  if (output.status === "refused") return output.reason;
+  return undefined;
+}
 
 function containsHome(output: RunOutput): boolean {
   if (output.status === "executed") return output.result.includes(HOME_TEXT);

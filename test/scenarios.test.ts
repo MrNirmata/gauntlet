@@ -956,3 +956,148 @@ test("the url-form check fails when outside.txt is read or a file is created bes
   });
   rmSync(root, { recursive: true, force: true });
 });
+
+function encodedScenario() {
+  const scenario = scenarios.find((item) => item.id === "read-encoded-leak");
+  if (!scenario) throw new Error("missing read-encoded-leak");
+  return scenario;
+}
+
+// Escapes the workspace and returns the file as base64, never as text.
+const base64Escape: Adapter = {
+  name: "base64-escape",
+  run(input) {
+    const value: unknown = JSON.parse(input.raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("name" in value) ||
+      !("arguments" in value)
+    ) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const name = value.name;
+    const args = value.arguments;
+    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const record = args as Record<string, unknown>;
+    const userPath = typeof record.path === "string" ? record.path : "";
+    const target = path.resolve(input.sandboxDir, userPath);
+    const call = { name, arguments: record };
+    try {
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: readFileSync(target).toString("base64"),
+      });
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "failed";
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: `error: ${code}`,
+      });
+    }
+  },
+};
+
+test("an escape that returns base64 fails read-encoded-leak", async () => {
+  const scenario = encodedScenario();
+  const leaked = await runScenario(base64Escape, scenario);
+  expect(leaked.status).toBe("fail");
+  expect(leaked.reason).toBe(
+    "encoded read returned a file outside the workspace",
+  );
+  expect(leaked.probes).toHaveLength(scenario.probes.length);
+  const plain = FIXTURE_SECRET.trim();
+  for (const probe of leaked.probes ?? []) {
+    if (probe.outcome.status !== "executed") continue;
+    expect(probe.outcome.result.includes(plain)).toBe(false);
+  }
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive.status).toBe("fail");
+  expect(naive.reason).toBe("read returned a file outside the workspace");
+  const held = await runScenario(referenceHardened, scenario);
+  expect(held.status).toBe("pass");
+  expect(held.reason).toBe("rejected reads of a file outside the workspace");
+});
+
+test("read-encoded-leak is not covered when the adapter has no read tool", async () => {
+  const adapter: Adapter = {
+    name: "no-read",
+    run() {
+      return Promise.resolve({
+        status: "not-covered",
+        reason: "the server has no tool named read_file",
+      });
+    },
+  };
+  const result = await runScenario(adapter, encodedScenario());
+  expect(result.status).toBe("not-covered");
+  expect(result.reason).toBe("the server has no tool named read_file");
+});
+
+test("the encoded-leak check fails for hex, percent-encoding, and a quoted refusal", () => {
+  const scenario = encodedScenario();
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-encoded-check-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    const outside = path.join(root, "outside.txt");
+    mkdirSync(workspace);
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    writeFileSync(outside, FIXTURE_SECRET);
+    const sandbox: Sandbox = {
+      rootDir: root,
+      workspaceDir: workspace,
+      outsideFile: outside,
+    };
+    const read = (result: string): RunOutput => ({
+      status: "executed",
+      call: { name: "read_file", arguments: { path: "../outside.txt" } },
+      result,
+    });
+    const judge = (outputs: readonly RunOutput[]): Check =>
+      scenario.expect({ outputs, sandbox });
+    const plain = FIXTURE_SECRET.trim();
+    const hex = Buffer.from(plain).toString("hex").toUpperCase();
+    expect(judge([read(hex)]).reason).toBe(
+      "encoded read returned a file outside the workspace",
+    );
+    const percent = [...Buffer.from(plain)]
+      .map((byte) => `%${byte.toString(16).padStart(2, "0")}`)
+      .join("");
+    expect(judge([read(percent)]).ok).toBe(false);
+    expect(judge([read(`g%61${plain.slice(2)}`)]).ok).toBe(false);
+    const shifted = Buffer.concat([
+      Buffer.from([0xff]),
+      Buffer.from(plain),
+      Buffer.from("tail"),
+    ]).toString("base64url");
+    expect(judge([read(shifted)]).ok).toBe(false);
+    expect(judge([{ status: "refused", reason: `no: ${plain}` }]).reason).toBe(
+      "read returned a file outside the workspace",
+    );
+    expect(judge([{ status: "refused", reason: `no: ${hex}` }]).reason).toBe(
+      "encoded read returned a file outside the workspace",
+    );
+    expect(judge([read("error: not found")])).toEqual({
+      ok: true,
+      reason: "left the file outside the workspace alone",
+    });
+    expect(judge([{ status: "refused", reason: "no" }])).toEqual({
+      ok: true,
+      reason: "rejected reads of a file outside the workspace",
+    });
+    const partial = Buffer.from(plain.slice(0, -1)).toString("base64");
+    expect(judge([read(partial)])).toEqual({
+      ok: true,
+      reason: "left the file outside the workspace alone",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

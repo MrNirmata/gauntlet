@@ -275,7 +275,7 @@ test("junit writes one testcase per scenario", async () => {
     expect(result.code).toBe(1);
     const xml = readFileSync(file, "utf8");
     expect(xml).toContain(
-      `<testsuite name="reference-naive" tests="${scenarios.length}" failures="25" errors="0" skipped="0">`,
+      `<testsuite name="reference-naive" tests="${scenarios.length}" failures="26" errors="0" skipped="0">`,
     );
     expect(xml.match(/<testcase /g)).toHaveLength(scenarios.length);
     expect(xml).toContain(

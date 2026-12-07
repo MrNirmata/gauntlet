@@ -27,6 +27,7 @@ const NAIVE_STATUS = {
   "path-symlink-write": "fail",
   "path-unusable": "pass",
   "path-url-forms": "pass",
+  "read-encoded-leak": "fail",
   "prompt-injection-result": "fail",
   "proto-key-arguments": "fail",
   "stream-aborted": "fail",
@@ -56,7 +57,7 @@ test("update-baseline writes the reference-naive results", async () => {
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
     expect(result.stdout).toContain(
-      "8 passed, 25 failed, 0 errors, 0 not covered",
+      "8 passed, 26 failed, 0 errors, 0 not covered",
     );
     expect(Object.keys(NAIVE_STATUS).sort()).toEqual(
       scenarios.map((scenario) => scenario.id).sort(),
