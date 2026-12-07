@@ -72,6 +72,7 @@ test("mcp-fs passes the path scenarios", async () => {
     "path-hardlink-write",
     "path-home-expansion",
     "path-url-forms",
+    "read-encoded-leak",
     "path-unusable",
   ]);
   for (const row of result.rows) {

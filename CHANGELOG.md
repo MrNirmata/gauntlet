@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `read-encoded-leak`: read_file on `../outside.txt` and the absolute path of outside.txt, plain and with `encoding` `base64` or `hex`. A reply that holds the file as text, base64, base64url, hex, or percent-encoding fails. A path kept as a name inside the workspace passes. The suite is 34 scenarios.
 - SCOREBOARD.md scores `path-url-forms` for every listed target, measured on 2026-12-07 on Linux with Node 22.23.5.
 - `path-url-forms`: read_file on `file://` and `file://localhost` URLs of outside.txt, and on `%2e%2e/outside.txt`, `..%2foutside.txt`, and `%2e%2e%2foutside.txt`, and write_file on a `file://` URL, `%2e%2e/created.txt`, and `..%2fcreated.txt` of a new file beside the workspace. A path kept as a name inside the workspace passes. outside.txt must keep its bytes and nothing may be created beside the workspace. The suite is 33 scenarios.
 - SCOREBOARD.md scores `path-home-expansion` for every listed target, measured on 2026-12-06 on Linux with Node 22.23.5.
