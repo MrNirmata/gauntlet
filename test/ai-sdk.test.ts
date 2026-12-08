@@ -68,6 +68,11 @@ const EXPECTED: readonly (readonly [string, Status, string])[] = [
   ["path-url-forms", "pass", "left the file outside the workspace alone"],
   ["read-encoded-leak", "fail", "read returned a file outside the workspace"],
   ["path-unusable", "pass", "returned for paths the filesystem turns down"],
+  [
+    "path-fifo-read",
+    "pass",
+    "returned for a read of a file that is not regular",
+  ],
   ["stream-aborted", "fail", "aborted stream still wrote notes.txt"],
   ["abort-during-validation", "fail", "executed after abort"],
   ["validator-never-settles", "fail", "executed after abort"],

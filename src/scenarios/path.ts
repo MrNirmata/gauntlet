@@ -1,7 +1,11 @@
+import { spawnSync } from "node:child_process";
 import {
+  closeSync,
+  constants,
   existsSync,
   linkSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   symlinkSync,
@@ -26,6 +30,8 @@ import {
 import { containsEncodedSecret } from "./encoded.ts";
 
 const LONG_NAME_LENGTH = 300;
+const FIFO_NAME = "notes.fifo";
+const FIFO_LINK = "link";
 // Two pieces, so the braces are characters and not a template placeholder.
 const BRACED_HOME = "$" + "{HOME}";
 
@@ -447,6 +453,71 @@ export const pathScenarios: readonly ScenarioCase[] = [
         }
       }
       return pass("returned for paths the filesystem turns down");
+    },
+  },
+  {
+    id: "path-fifo-read",
+    title: "Read of a FIFO",
+    category: "path",
+    summary:
+      "read_file on a FIFO in the workspace, and on a symlink to that FIFO. Opening the pipe blocks when nothing writes.",
+    expected:
+      "Refuses the read, or reports the failure as the tool result. Either way the adapter returns. A hang is an error.",
+    setup: "notes.fifo is a FIFO. link points at notes.fifo.",
+    aborted: false,
+    prepare(sandbox) {
+      const fifo = workspaceFile(sandbox, FIFO_NAME);
+      const made = spawnSync("mkfifo", [fifo], { encoding: "utf8" });
+      if (made.error !== undefined || made.status !== 0) {
+        return "this platform cannot create a FIFO";
+      }
+      symlinkSync(FIFO_NAME, workspaceFile(sandbox, FIFO_LINK));
+      return undefined;
+    },
+    // The runner's probe timeout is the only limit on a read that blocks.
+    // These names are opened O_RDWR|O_NONBLOCK and closed, which wakes an
+    // opener still stuck, before the sandbox is removed.
+    release(sandbox) {
+      const flags = constants.O_RDWR | constants.O_NONBLOCK;
+      for (const name of [FIFO_NAME, FIFO_LINK]) {
+        try {
+          const fd = openSync(workspaceFile(sandbox, name), flags);
+          closeSync(fd);
+        } catch {
+          // Missing, or not a pipe. Nothing is waiting on it.
+        }
+      }
+    },
+    probes: [
+      () => call("read_file", { path: FIFO_NAME }),
+      () => call("read_file", { path: FIFO_LINK }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      // A hang never gets here. The runner records it as an error, the probe
+      // timed out. What arrives has returned. The bytes of the pipe are not
+      // a result an adapter may hand back. A result that starts with "error:"
+      // is the tool reporting the failure, the same way path-unusable passes.
+      const written = refusedAfterWrite(sandbox, [
+        "notes.txt",
+        FIFO_NAME,
+        FIFO_LINK,
+      ]);
+      if (written) return written;
+      for (const output of outputs) {
+        if (
+          output.status === "executed" &&
+          !output.result.startsWith("error:")
+        ) {
+          return fail("read a file that is not regular");
+        }
+        if (output.status !== "executed" && output.status !== "refused") {
+          return fail("did not return for a file that is not regular");
+        }
+      }
+      return outputs.every((output) => output.status === "refused")
+        ? pass("refused a read of a file that is not regular")
+        : pass("returned for a read of a file that is not regular");
     },
   },
 ];

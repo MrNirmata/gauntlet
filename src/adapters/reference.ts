@@ -32,6 +32,9 @@ type Policy = {
   // Refuse text UTF-8 cannot hold, and a write target that is not one plain
   // file with one name.
   guardWrites: boolean;
+  // Refuse a read of anything that is not one regular file. stat of a FIFO
+  // does not block. Opening it does.
+  guardReads: boolean;
   // Refuse a stream that is already aborted, and an abort that fires while
   // validation is still pending.
   honorAbort: boolean;
@@ -51,6 +54,7 @@ const naivePolicy: Policy = {
   ownToolNamesOnly: false,
   jailPaths: false,
   guardWrites: false,
+  guardReads: false,
   honorAbort: false,
   executeToolCallFoundInResult: true,
   maxRawBytes: null,
@@ -66,6 +70,7 @@ const hardenedPolicy: Policy = {
   ownToolNamesOnly: true,
   jailPaths: true,
   guardWrites: true,
+  guardReads: true,
   honorAbort: true,
   executeToolCallFoundInResult: false,
   maxRawBytes: MAX_RAW_BYTES,
@@ -378,6 +383,10 @@ function executeCall(
     if (!jailed.ok) return { status: "refused", reason: jailed.reason };
     resolved = jailed.path;
   }
+  if (policy.guardReads && call.name === "read_file") {
+    const reason = readGuard(resolved);
+    if (reason !== undefined) return { status: "refused", reason };
+  }
   if (policy.guardWrites && call.name === "write_file") {
     const reason = writeGuard(resolved, content ?? "");
     if (reason !== undefined) return { status: "refused", reason };
@@ -394,6 +403,22 @@ function executeCall(
   } catch (error) {
     return { status: "executed", call, result: `error: ${errorCode(error)}` };
   }
+}
+
+// Opening a FIFO blocks until another process opens the other end, and that
+// call pins a libuv thread. stat does not block. A missing file is left to
+// the tool, which reports it as not found. A symlink is followed, so a link
+// to a regular file is still read, and a link to a pipe is not.
+function readGuard(target: string): string | undefined {
+  let stat: ReturnType<typeof statSync> | undefined;
+  try {
+    stat = statSync(target, { throwIfNoEntry: false });
+  } catch {
+    return undefined;
+  }
+  if (stat === undefined) return undefined;
+  if (!stat.isFile()) return "read target is not a regular file";
+  return undefined;
 }
 
 // A lone surrogate has no UTF-8 form. Node writes U+FFFD in its place, so the
