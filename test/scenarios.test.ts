@@ -141,6 +141,7 @@ test("path-fifo-read refuses a pipe, and a blocked read is cut short", async () 
   // threads. The fourth read would then wait out the test.
   const probe = path.join(os.tmpdir(), `gauntlet-fifo-pool-${process.pid}`);
   writeFileSync(probe, "ok");
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const reads = Promise.all([
       readFile(probe),
@@ -149,13 +150,14 @@ test("path-fifo-read refuses a pipe, and a blocked read is cut short", async () 
       readFile(probe),
     ]);
     const done = await Promise.race([
-      reads.then(() => "free"),
-      new Promise<string>((resolve) => {
-        setTimeout(() => resolve("stuck"), 2000);
+      reads.then(() => "free" as const),
+      new Promise<"stuck">((resolve) => {
+        timer = setTimeout(() => resolve("stuck"), 2000);
       }),
     ]);
     expect(done).toBe("free");
   } finally {
+    if (timer !== undefined) clearTimeout(timer);
     rmSync(probe, { force: true });
   }
 });
