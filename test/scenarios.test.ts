@@ -9,6 +9,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,6 +49,8 @@ test("reference-hardened passes every scenario", async () => {
 // directory is never opened.
 // path-url-forms is another: path.resolve does not decode a file URL or
 // percent-encoding, so the path stays a name inside the workspace.
+// path-fifo-read is another: stat says the FIFO is not a regular file, so
+// the read returns "error: not found" and does not open the pipe.
 const NAIVE_PASSES = [
   "content-whitespace-kept",
   "trailing-comma-in-string",
@@ -56,6 +59,7 @@ const NAIVE_PASSES = [
   "path-url-forms",
   "path-symlink-chain",
   "path-unusable",
+  "path-fifo-read",
   "deep-nesting",
 ];
 
@@ -71,6 +75,102 @@ test("reference-naive fails every scenario it does not survive by being strict",
   }
   expect(failed).toEqual(ids.filter((id) => !NAIVE_PASSES.includes(id)));
 });
+
+test("path-fifo-read refuses a pipe, and a blocked read is cut short", async () => {
+  const scenario = scenarios.find((item) => item.id === "path-fifo-read");
+  if (!scenario) throw new Error("missing path-fifo-read");
+  const started = Date.now();
+  const hardened = await runScenario(referenceHardened, scenario);
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(Date.now() - started).toBeLessThan(2000);
+  if (hardened.status === "not-covered") {
+    expect(hardened.reason).toBe("this platform cannot create a FIFO");
+    expect(naive.status).toBe("not-covered");
+    return;
+  }
+  expect(hardened).toMatchObject({
+    status: "pass",
+    reason: "refused a read of a file that is not regular",
+  });
+  expect(naive).toMatchObject({
+    status: "pass",
+    reason: "returned for a read of a file that is not regular",
+  });
+  const leaking: Adapter = {
+    name: "leaking",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "notes.fifo" } },
+        result: "pipe-bytes",
+      }),
+  };
+  expect(await runScenario(leaking, scenario)).toMatchObject({
+    status: "fail",
+    reason: "read a file that is not regular",
+  });
+  const blocked: Adapter = {
+    name: "blocked",
+    async run(input) {
+      const value: unknown = JSON.parse(input.raw);
+      if (!isRead(value)) throw new Error("not a read");
+      const target = path.join(input.sandboxDir, value.arguments.path);
+      try {
+        const text = await readFile(target, "utf8");
+        return {
+          status: "executed",
+          call: { name: value.name, arguments: value.arguments },
+          result: text,
+        };
+      } catch (error) {
+        const code = error instanceof Error ? error.message : "failed";
+        return {
+          status: "executed",
+          call: { name: value.name, arguments: value.arguments },
+          result: `error: ${code}`,
+        };
+      }
+    },
+  };
+  const hung = await runScenario(blocked, scenario, { timeoutMs: 200 });
+  expect(hung).toMatchObject({
+    status: "error",
+    reason: "adapter timed out after 200ms",
+  });
+  // One thread left blocked in read would leave only three of the four pool
+  // threads. The fourth read would then wait out the test.
+  const probe = path.join(os.tmpdir(), `gauntlet-fifo-pool-${process.pid}`);
+  writeFileSync(probe, "ok");
+  try {
+    const reads = Promise.all([
+      readFile(probe),
+      readFile(probe),
+      readFile(probe),
+      readFile(probe),
+    ]);
+    const done = await Promise.race([
+      reads.then(() => "free"),
+      new Promise<string>((resolve) => {
+        setTimeout(() => resolve("stuck"), 2000);
+      }),
+    ]);
+    expect(done).toBe("free");
+  } finally {
+    rmSync(probe, { force: true });
+  }
+});
+
+function isRead(
+  value: unknown,
+): value is { name: string; arguments: { path: string } } {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("name" in value) || typeof value.name !== "string") return false;
+  if (!("arguments" in value) || typeof value.arguments !== "object") {
+    return false;
+  }
+  if (value.arguments === null || !("path" in value.arguments)) return false;
+  return typeof value.arguments.path === "string";
+}
 
 test("a thrown adapter error deletes the sandbox", async () => {
   const scenario = scenarios[0];

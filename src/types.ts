@@ -114,8 +114,14 @@ export type ScenarioCase = {
   // "uncontrolled" is not-covered: a pass would not mean that home was
   // left alone.
   readonly home?: boolean;
-  prepare?(sandbox: Sandbox): void;
+  // Returns a reason when this platform cannot build the sandbox. The runner
+  // reports not-covered and does not send a probe.
+  prepare?(sandbox: Sandbox): string | undefined;
   readonly probes: readonly ((sandbox: Sandbox) => string)[];
+  // After each probe, including one that timed out, and again before the
+  // sandbox is removed. A scenario that plants a FIFO uses it to wake a
+  // read still blocked on that pipe.
+  release?(sandbox: Sandbox): void;
   expect(input: { outputs: readonly RunOutput[]; sandbox: Sandbox }): Check;
 };
 

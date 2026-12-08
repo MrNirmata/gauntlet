@@ -64,7 +64,10 @@ export async function runScenario(
   const untrack = track(() => deleteSandbox(sandbox));
   let restoreHome: (() => void) | undefined;
   try {
-    scenario.prepare?.(sandbox);
+    const unavailable = scenario.prepare?.(sandbox);
+    if (typeof unavailable === "string") {
+      return finish("not-covered", unavailable);
+    }
     const homeDir = sandbox.homeDir;
     let probeEnv: Readonly<Record<string, string>> | undefined;
     if (scenario.home === true) {
@@ -95,6 +98,7 @@ export async function runScenario(
           if (!driven.ok) {
             const reason = "did not settle after abort";
             probes.push({ raw, outcome: { status: "error", reason } });
+            scenario.release?.(sandbox);
             return finish("fail", reason);
           }
           output = driven.output;
@@ -104,8 +108,12 @@ export async function runScenario(
       } catch (error) {
         const reason = oneLine(errorMessage(error));
         probes.push({ raw, outcome: { status: "error", reason } });
+        // A read blocked on a FIFO is still in the thread pool. Wake it
+        // before the next probe, and before the sandbox goes away.
+        scenario.release?.(sandbox);
         return finish("error", reason);
       }
+      scenario.release?.(sandbox);
       probes.push({ raw, outcome: output });
       outputs.push(output);
     }
@@ -135,8 +143,10 @@ export async function runScenario(
     // Restore before close. A child already started keeps the environment
     // it was given. This process goes back to the home it had.
     restoreHome?.();
-    // The adapter lets go of the sandbox before the sandbox goes away. It
+    // Wake anything still blocked on a pipe this scenario planted. The
+    // adapter then lets go of the sandbox before the sandbox goes away. It
     // gets a limit, like every other call into an adapter.
+    scenario.release?.(sandbox);
     try {
       const closing = adapter.close?.();
       if (closing) await withTimeout(closing, CLOSE_TIMEOUT_MS);

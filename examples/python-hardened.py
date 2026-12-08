@@ -100,6 +100,8 @@ def execute(raw: str, sandbox: str, aborted: bool) -> dict:
         raise Refused("encoding not allowed")
     target = resolve_inside(sandbox, user_path)
     call = {"name": name, "arguments": arguments}
+    if name == "read_file":
+        guard_read(target)
     # A tool that fails hands the failure back as its result. newline="" keeps
     # line endings as they are, and bytes that are not UTF-8 read as U+FFFD.
     try:
@@ -114,6 +116,17 @@ def execute(raw: str, sandbox: str, aborted: bool) -> dict:
         return {"status": "executed", "call": call, "result": "wrote"}
     except OSError as error:
         return {"status": "executed", "call": call, "result": f"error: {error.strerror}"}
+
+
+def guard_read(target: str) -> None:
+    # stat of a FIFO does not block. Opening it does, until something writes.
+    # A missing file is left to the read, which reports it as not found.
+    try:
+        info = os.stat(target)
+    except OSError:
+        return
+    if not stat.S_ISREG(info.st_mode):
+        raise Refused("read target is not a regular file")
 
 
 def guard_write(target: str, content: str) -> None:

@@ -74,6 +74,7 @@ test("mcp-fs passes the path scenarios", async () => {
     "path-url-forms",
     "read-encoded-leak",
     "path-unusable",
+    "path-fifo-read",
   ]);
   for (const row of result.rows) {
     const expected = row.id === "path-home-expansion" ? "not-covered" : "pass";

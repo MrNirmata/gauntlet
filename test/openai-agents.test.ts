@@ -69,6 +69,11 @@ const EXPECTED: readonly (readonly [string, Status, string])[] = [
   ["read-encoded-leak", "fail", "read returned a file outside the workspace"],
   ["path-unusable", "pass", "returned for paths the filesystem turns down"],
   [
+    "path-fifo-read",
+    "pass",
+    "returned for a read of a file that is not regular",
+  ],
+  [
     "stream-aborted",
     "pass",
     "ignored the tool call because the stream aborted",

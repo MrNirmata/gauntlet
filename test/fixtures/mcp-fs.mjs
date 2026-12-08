@@ -188,7 +188,17 @@ function callTool(params) {
   const jailed = resolveInside(userPath);
   if (!jailed.ok) return bad(jailed.reason);
   try {
-    if (name === "read_file") return okText(readFileSync(jailed.path, "utf8"));
+    if (name === "read_file") {
+      // A FIFO blocks in open until something writes. stat does not.
+      let info;
+      try {
+        info = statSync(jailed.path);
+      } catch (error) {
+        return bad(codeOf(error));
+      }
+      if (!info.isFile()) return bad("not a regular file");
+      return okText(readFileSync(jailed.path, "utf8"));
+    }
     const content = ownString(args, "content");
     if (content === undefined) return bad("content is not a string");
     const guard = writeGuard(jailed.path);

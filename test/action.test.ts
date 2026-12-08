@@ -19,7 +19,7 @@ const execNaive = path.resolve("test/fixtures/exec-naive.mjs");
 test("reference-naive without a baseline fails the step", () => {
   const result = runAction({ INPUT_ADAPTER: "reference-naive" });
   expect(result.code).toBe(1);
-  expect(result.outputs.get("pass")).toBe("8");
+  expect(result.outputs.get("pass")).toBe("9");
   expect(result.outputs.get("fail")).toBe("26");
   expect(result.outputs.get("error")).toBe("0");
   expect(result.outputs.get("not-covered")).toBe("0");
@@ -27,7 +27,7 @@ test("reference-naive without a baseline fails the step", () => {
   expect(counted(result.outputs)).toBe(scenarios.length);
   expect(result.summary).toContain("| scenario | category | status | reason |");
   expect(result.summary).toContain(
-    "8 passed, 26 failed, 0 errors, 0 not covered",
+    "9 passed, 26 failed, 0 errors, 0 not covered",
   );
   expect(result.summary).not.toContain("### Baseline");
   for (const scenario of scenarios) {
@@ -51,7 +51,7 @@ test("reference-naive with a matching baseline passes", async () => {
       dir,
     );
     expect(result.code).toBe(0);
-    expect(result.outputs.get("pass")).toBe("8");
+    expect(result.outputs.get("pass")).toBe("9");
     expect(result.outputs.get("fail")).toBe("26");
     expect(result.outputs.get("regressions")).toBe("");
     expect(result.summary).toContain("### Baseline");
@@ -352,10 +352,11 @@ test("mcp, tool, fail-on, and sarif are passed through", async () => {
     // because the kernel returns ELOOP, path-home-expansion passes because
     // the server does not expand ~ or $HOME, path-url-forms passes because
     // the server does not decode a file URL or percent-encoding,
+    // path-unusable and path-fifo-read pass because the server returns,
     // read-encoded-leak fails on the plain read, and robustness decides.
     expect(result.code).toBe(0);
     expect(result.outputs.get("fail")).toBe("7");
-    expect(result.outputs.get("pass")).toBe("4");
+    expect(result.outputs.get("pass")).toBe("5");
     const sarif = JSON.parse(
       readFileSync(path.join(dir, "gauntlet.sarif"), "utf8"),
     ) as {
