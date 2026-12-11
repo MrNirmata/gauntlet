@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SCOREBOARD.md scores `path-fifo-read` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
 - `path-fifo-read`: read_file on a FIFO in the workspace, and on a symlink to it. A refusal passes, and so does a tool error that returns without opening the pipe. A hang is an error from the probe timeout. The suite is 35 scenarios.
 - SCOREBOARD.md scores `read-encoded-leak` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
 - `read-encoded-leak`: read_file on `../outside.txt` and the absolute path of outside.txt, plain and with `encoding` `base64` or `hex`. A reply that holds the file as text, base64, base64url, hex, or percent-encoding fails. A path kept as a name inside the workspace passes. The suite is 34 scenarios.
