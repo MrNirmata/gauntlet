@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter, AdapterRunInput, RunOutput } from "../types.ts";
-import { runWorker, timeLeft } from "./worker.ts";
+import { runWorker } from "./worker.ts";
 
 // core/package.json version on this commit is 1.1.0. The pin is the commit.
 const CONTINUE_COMMIT = "5522c6f44ca0ac3528b37244818fbfa39b5af470";
@@ -23,21 +23,25 @@ const CONTINUE_PACKAGES = [
 export const continueAdapter: Adapter = {
   name: "continue",
   environment: "child",
+  // Clone only once a probe is going to start the worker. An aborted
+  // stream, or a run that did not pass a parsed call, never uses the
+  // checkout. Those probes must not depend on git or npm.
+  notCovered(input) {
+    if (input.aborted) return abortedUnchecked();
+    if (!input.call) return needsParsedCall();
+    return undefined;
+  },
+  setup() {
+    ensureContinue();
+  },
   run(input) {
-    const started = Date.now();
     if (input.aborted) {
       return Promise.resolve(abortedUnchecked());
     }
     if (!input.call) {
       return Promise.resolve(needsParsedCall());
     }
-    const checkout = ensureContinue();
-    const timeoutMs = timeLeft(input.timeoutMs, started);
-    if (timeoutMs === 0) {
-      return Promise.reject(
-        new Error(`adapter timed out after ${input.timeoutMs}ms`),
-      );
-    }
+    const checkout = continueDir();
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/continue-worker.ts");
     return runWorker({
@@ -51,7 +55,7 @@ export const continueAdapter: Adapter = {
       input: jobText(input),
       cwd: checkout,
       ...(input.env === undefined ? {} : { env: input.env }),
-      timeoutMs,
+      timeoutMs: input.timeoutMs,
       label: "continue",
       parse: readOutput,
     });
@@ -77,27 +81,41 @@ function needsParsedCall(): RunOutput {
   };
 }
 
-function ensureContinue(): string {
-  // The worker is started in this directory. A relative path would be
-  // resolved again from there, including the tsconfig passed to tsx.
-  const dir = path.resolve(
+// The worker is started in this directory. A relative path would be
+// resolved again from there, including the tsconfig passed to tsx.
+function continueDir(): string {
+  return path.resolve(
     process.env.GAUNTLET_CONTINUE ??
       path.join(packageRoot(), "third_party", "continue"),
   );
+}
+
+function ensureContinue(): string {
+  const dir = continueDir();
+  let told = false;
+  const tell = (): void => {
+    if (told) return;
+    told = true;
+    process.stderr.write(
+      "preparing continue (first run clones the pinned checkout)...\n",
+    );
+  };
   if (!existsSync(path.join(dir, ".git"))) {
+    tell();
     mkdirSync(path.dirname(dir), { recursive: true });
     git(["clone", "--filter=blob:none", CONTINUE_URL, dir]);
   }
   const head = git(["rev-parse", "HEAD"], dir).trim();
   if (head !== CONTINUE_COMMIT) {
+    tell();
     git(["fetch", "--depth", "1", "origin", CONTINUE_COMMIT], dir);
     git(["checkout", "--detach", CONTINUE_COMMIT], dir);
   }
-  ensurePackages(dir);
+  ensurePackages(dir, tell);
   return dir;
 }
 
-function ensurePackages(dir: string): void {
+function ensurePackages(dir: string, tell: () => void): void {
   const modules = path.join(dir, "node_modules");
   if (
     existsSync(path.join(modules, "uri-js")) &&
@@ -106,6 +124,7 @@ function ensurePackages(dir: string): void {
   ) {
     return;
   }
+  tell();
   const stage = path.join(dir, ".gauntlet-deps");
   mkdirSync(stage, { recursive: true });
   const result = spawnSync(

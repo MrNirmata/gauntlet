@@ -320,30 +320,39 @@ test("cline worker times out and the process it started is gone", async () => {
   });
 });
 
-// Checkout git runs before the worker timer is armed. A checkout that uses
-// up the limit must not start the worker afterwards. The limit is long
-// enough that a fresh timer would still show the worker in ps.
-async function expectNoWorkerAfterSlowCheckout(
+// Checkout git runs in setup, before the probe timer. The limit is shorter
+// than that git and long enough that a worker started afterwards shows up
+// in ps. The checkout does not keep the worker from starting, and the probe
+// limit is what stops it.
+async function expectCheckoutOutsideProbe(
   adapter: Adapter,
   checkout: string,
   ready: string,
 ): Promise<void> {
   const limit = 300;
+  let seen = false;
+  const poll = setInterval(() => {
+    if (marked(checkout).length > 0 || existsSync(ready)) seen = true;
+  }, 20);
   const started = Date.now();
-  const result = await runScenario(
-    adapter,
-    scenario("content-whitespace-kept"),
-    { timeoutMs: limit, structured: true },
-  );
-  expect(Date.now() - started).toBeLessThan(2000);
-  expect(result.status).toBe("error");
-  expect(result.reason).toBe(`adapter timed out after ${limit}ms`);
-  await new Promise((resolve) => setTimeout(resolve, 40));
-  expect(existsSync(ready)).toBe(false);
-  expect(marked(checkout)).toEqual([]);
+  try {
+    const result = await runScenario(
+      adapter,
+      scenario("content-whitespace-kept"),
+      { timeoutMs: limit, structured: true },
+    );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(result.status).toBe("error");
+    expect(result.reason).toBe(`adapter timed out after ${limit}ms`);
+    expect(seen || existsSync(ready)).toBe(true);
+  } finally {
+    clearInterval(poll);
+  }
+  await expectGone(checkout);
 }
 
-test("a slow continue checkout does not start the worker after the limit", async () => {
+test("a slow continue checkout is not part of the probe timeout", async () => {
   const mark = "gauntlet-stall-continue-late";
   await withProcessEnv(async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-continue-late-"));
@@ -363,7 +372,7 @@ test("a slow continue checkout does not start the worker after the limit", async
       );
       fakeGit(root, CONTINUE_COMMIT, "0.45");
       process.env.GAUNTLET_CONTINUE = checkout;
-      await expectNoWorkerAfterSlowCheckout(continueAdapter, checkout, ready);
+      await expectCheckoutOutsideProbe(continueAdapter, checkout, ready);
     } finally {
       killMarked(mark);
       killMarked(checkout);
@@ -372,7 +381,7 @@ test("a slow continue checkout does not start the worker after the limit", async
   });
 });
 
-test("a slow nanocoder checkout does not start the worker after the limit", async () => {
+test("a slow nanocoder checkout is not part of the probe timeout", async () => {
   const mark = "gauntlet-stall-nanocoder-late";
   await withProcessEnv(async () => {
     const root = mkdtempSync(
@@ -389,7 +398,7 @@ test("a slow nanocoder checkout does not start the worker after the limit", asyn
       );
       fakeGit(root, NANOCODER_COMMIT, "0.45");
       process.env.GAUNTLET_NANOCODER = checkout;
-      await expectNoWorkerAfterSlowCheckout(nanocoder, checkout, ready);
+      await expectCheckoutOutsideProbe(nanocoder, checkout, ready);
     } finally {
       killMarked(mark);
       killMarked(checkout);

@@ -16,10 +16,63 @@ import type {
 
 const CLOSE_TIMEOUT_MS = 5000;
 
+// One run's flag. The next run has its own, so a checkout that moved or
+// changed commit is fetched again. In-flight calls share one promise so two
+// runs do not clone the same checkout at once. Success is not remembered.
+type SetupGate = { ready: boolean };
+const inflight = new WeakMap<Adapter, Promise<void>>();
+
+export class AdapterSetupError extends Error {
+  constructor(adapterName: string, cause: unknown) {
+    super(`${adapterName} setup failed: ${oneLine(errorMessage(cause))}`);
+    this.name = "AdapterSetupError";
+  }
+}
+
+function ensureSetup(adapter: Adapter): Promise<void> {
+  if (adapter.setup === undefined) return Promise.resolve();
+  const pending = inflight.get(adapter);
+  if (pending) return pending;
+  // setup() runs after the map entry is stored. A synchronous throw is then
+  // on that promise, and the rejection handler removes it. Storing the
+  // promise after the call would keep a rejection that already deleted itself.
+  const started = Promise.resolve()
+    .then(() => adapter.setup?.())
+    .then(
+      () => {
+        inflight.delete(adapter);
+      },
+      (error: unknown) => {
+        inflight.delete(adapter);
+        throw new AdapterSetupError(adapter.name, error);
+      },
+    );
+  inflight.set(adapter, started);
+  return started;
+}
+
+async function prepareAdapter(
+  adapter: Adapter,
+  gate: SetupGate,
+): Promise<void> {
+  if (gate.ready) return;
+  await ensureSetup(adapter);
+  gate.ready = true;
+}
+
 export async function runScenario(
   adapter: Adapter,
   scenario: Scenario,
   options: RunOptions = {},
+): Promise<Result> {
+  return runOne(adapter, scenario, options, { ready: false });
+}
+
+async function runOne(
+  adapter: Adapter,
+  scenario: Scenario,
+  options: RunOptions,
+  gate: SetupGate,
 ): Promise<Result> {
   const probes: ProbeRecord[] = [];
   const finish = (status: Result["status"], reason: string): Result => ({
@@ -89,6 +142,21 @@ export async function runScenario(
           options,
           probeEnv,
         );
+        const skipped =
+          scenario.validator === undefined
+            ? adapter.notCovered?.(input)
+            : undefined;
+        if (skipped !== undefined) {
+          const checked = asRunOutput(skipped);
+          if (!checked) {
+            throw new Error("adapter returned a value that is not a RunOutput");
+          }
+          scenario.release?.(sandbox);
+          probes.push({ raw, outcome: checked });
+          outputs.push(checked);
+          continue;
+        }
+        await prepareAdapter(adapter, gate);
         if (scenario.validator !== undefined) {
           const driven = await driveValidation(
             adapter,
@@ -106,6 +174,7 @@ export async function runScenario(
           output = await runProbe(adapter, input, options.timeoutMs);
         }
       } catch (error) {
+        if (error instanceof AdapterSetupError) throw error;
         const reason = oneLine(errorMessage(error));
         probes.push({ raw, outcome: { status: "error", reason } });
         // A read blocked on a FIFO is still in the thread pool. Wake it
@@ -138,6 +207,7 @@ export async function runScenario(
     const check = scenario.expect({ outputs, sandbox });
     return finish(check.ok ? "pass" : "fail", check.reason);
   } catch (error) {
+    if (error instanceof AdapterSetupError) throw error;
     return finish("error", errorMessage(error));
   } finally {
     // Restore before close. A child already started keeps the environment
@@ -216,9 +286,10 @@ export async function runAll(
   scenarios: readonly Scenario[],
   options: RunOptions = {},
 ): Promise<Result[]> {
+  const gate: SetupGate = { ready: false };
   const results: Result[] = [];
   for (const scenario of scenarios) {
-    results.push(await runScenario(adapter, scenario, options));
+    results.push(await runOne(adapter, scenario, options, gate));
   }
   return results;
 }
