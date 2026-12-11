@@ -10,6 +10,7 @@
 // checks the Adapter type. This file stays plain JavaScript so it runs
 // without a compile step.
 //
+// Optional setup() runs once before the first probe and is not part of the probe timeout.
 // The template parses a JSON tool call and refuses when parsing fails.
 // It does not execute the call or touch the sandbox.
 

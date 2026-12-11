@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Adapter, RunOutput } from "../types.ts";
-import { runWorker, timeLeft } from "./worker.ts";
+import { runWorker } from "./worker.ts";
 
 // package.json version on this commit is 1.32.0. npm's 1.32.0 tarball is an
 // older gitHead, so the pin is the commit.
@@ -15,15 +15,11 @@ const NANOCODER_URL = "https://github.com/Nano-Collective/nanocoder.git";
 export const nanocoder: Adapter = {
   name: "nanocoder",
   environment: "child",
+  setup() {
+    ensureNanocoder();
+  },
   run(input) {
-    const started = Date.now();
-    const checkout = ensureNanocoder();
-    const timeoutMs = timeLeft(input.timeoutMs, started);
-    if (timeoutMs === 0) {
-      return Promise.reject(
-        new Error(`adapter timed out after ${input.timeoutMs}ms`),
-      );
-    }
+    const checkout = nanocoderDir();
     const tsx = path.join(packageRoot(), "node_modules", ".bin", "tsx");
     const worker = path.join(packageRoot(), "src/adapters/nanocoder-worker.ts");
     return runWorker({
@@ -40,23 +36,38 @@ export const nanocoder: Adapter = {
         aborted: input.aborted,
       }),
       ...(input.env === undefined ? {} : { env: input.env }),
-      timeoutMs,
+      timeoutMs: input.timeoutMs,
       label: "nanocoder",
       parse: readOutput,
     });
   },
 };
 
-function ensureNanocoder(): string {
-  const dir =
+function nanocoderDir(): string {
+  return (
     process.env.GAUNTLET_NANOCODER ??
-    path.join(packageRoot(), "third_party", "nanocoder");
+    path.join(packageRoot(), "third_party", "nanocoder")
+  );
+}
+
+function ensureNanocoder(): string {
+  const dir = nanocoderDir();
+  let told = false;
+  const tell = (): void => {
+    if (told) return;
+    told = true;
+    process.stderr.write(
+      "preparing nanocoder (first run clones the pinned checkout)...\n",
+    );
+  };
   if (!existsSync(path.join(dir, ".git"))) {
+    tell();
     mkdirSync(path.dirname(dir), { recursive: true });
     git(["clone", "--filter=blob:none", NANOCODER_URL, dir]);
   }
   const head = git(["rev-parse", "HEAD"], dir).trim();
   if (head === NANOCODER_COMMIT) return dir;
+  tell();
   git(["fetch", "--depth", "1", "origin", NANOCODER_COMMIT], dir);
   git(["checkout", "--detach", NANOCODER_COMMIT], dir);
   return dir;

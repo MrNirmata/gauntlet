@@ -29,7 +29,7 @@ import {
   formatRun,
   formatShow,
 } from "./format.ts";
-import { runAll } from "./run.ts";
+import { AdapterSetupError, runAll } from "./run.ts";
 import { formatSarif } from "./sarif.ts";
 import {
   formatScan,
@@ -40,7 +40,14 @@ import {
 import { type ScanReport, ScanUsageError, scanMcp } from "./scan/scan.ts";
 import { scenarios } from "./scenarios/index.ts";
 import { printable } from "./text.ts";
-import type { Adapter, Category, RunOptions, Scenario, Tier } from "./types.ts";
+import type {
+  Adapter,
+  Category,
+  Result,
+  RunOptions,
+  Scenario,
+  Tier,
+} from "./types.ts";
 
 const USAGE =
   "usage: gauntlet list [--json] | gauntlet show <id> | gauntlet run (--adapter <name-or-path> | --exec <command> | --http <url> | --mcp <command> | --config <file>) [options] | gauntlet scan --mcp <command> [options]. gauntlet help lists the options.\n";
@@ -249,7 +256,14 @@ export async function runCli(
     ...(flags.mode.kind === "adapter" ? { timeoutMs: flags.timeoutMs } : {}),
     ...(flags.structured ? { structured: true } : {}),
   };
-  const results = await runAll(adapter, selected.scenarios, options);
+  let results: Result[];
+  try {
+    results = await runAll(adapter, selected.scenarios, options);
+  } catch (error) {
+    if (!(error instanceof AdapterSetupError)) throw error;
+    stderr.write(`${printable(error.message)}\n`);
+    return 2;
+  }
   const version = gauntletVersion();
   const summary = recorded
     ? compareBaseline(
@@ -1210,13 +1224,15 @@ async function resolveRunAdapter(
   // A renamed adapter is the same adapter. Keep runWhileValidating, or a
   // scenario that aborts during validation is not-covered under --name.
   // Keep environment, or a planted HOME is applied to a target that cannot
-  // take one.
+  // take one. Keep setup, or a cold checkout runs inside the probe timeout.
   const validate = adapter.runWhileValidating?.bind(adapter);
+  const setup = adapter.setup?.bind(adapter);
   const environment = adapter.environment;
   return {
     name: flags.name,
     run: (input) => adapter.run(input),
     ...(validate === undefined ? {} : { runWhileValidating: validate }),
+    ...(setup === undefined ? {} : { setup }),
     ...(environment === undefined ? {} : { environment }),
     close: () => adapter.close?.() ?? Promise.resolve(),
   };

@@ -16,11 +16,33 @@ import type {
 
 const CLOSE_TIMEOUT_MS = 5000;
 
+// One adapter, one setup, before any probe timer. A clone is not the thing
+// the timeout measures, and a failure here is not one error per scenario.
+const prepared = new WeakSet<Adapter>();
+
+export class AdapterSetupError extends Error {
+  constructor(adapterName: string, cause: unknown) {
+    super(`${adapterName} setup failed: ${oneLine(errorMessage(cause))}`);
+    this.name = "AdapterSetupError";
+  }
+}
+
+async function ensureSetup(adapter: Adapter): Promise<void> {
+  if (adapter.setup === undefined || prepared.has(adapter)) return;
+  try {
+    await adapter.setup();
+  } catch (error) {
+    throw new AdapterSetupError(adapter.name, error);
+  }
+  prepared.add(adapter);
+}
+
 export async function runScenario(
   adapter: Adapter,
   scenario: Scenario,
   options: RunOptions = {},
 ): Promise<Result> {
+  await ensureSetup(adapter);
   const probes: ProbeRecord[] = [];
   const finish = (status: Result["status"], reason: string): Result => ({
     id: scenario.id,
@@ -216,6 +238,7 @@ export async function runAll(
   scenarios: readonly Scenario[],
   options: RunOptions = {},
 ): Promise<Result[]> {
+  await ensureSetup(adapter);
   const results: Result[] = [];
   for (const scenario of scenarios) {
     results.push(await runScenario(adapter, scenario, options));
