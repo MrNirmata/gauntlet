@@ -134,6 +134,32 @@ test("setup runs once before the probes and is not part of the timeout", async (
   }
   expect(Date.now() - started).toBeGreaterThanOrEqual(300);
   expect(Date.now() - started).toBeLessThan(2000);
+  await runAll(slow, picked, { timeoutMs: 100 });
+  expect(setups).toBe(2);
+  expect(runs).toBe(probes * 2);
+});
+
+test("setup is not called when the scenario sends no probe", async () => {
+  let setups = 0;
+  let runs = 0;
+  const adapter: Adapter = {
+    name: "unused",
+    setup() {
+      setups += 1;
+      throw new Error("should not run");
+    },
+    run() {
+      runs += 1;
+      return Promise.resolve({ status: "refused", reason: "no" });
+    },
+  };
+  const result = await runScenario(
+    adapter,
+    scenario("abort-during-validation"),
+  );
+  expect(result.status).toBe("not-covered");
+  expect(setups).toBe(0);
+  expect(runs).toBe(0);
 });
 
 test("a setup failure is one error naming the adapter, and no probe runs", async () => {

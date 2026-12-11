@@ -23,6 +23,14 @@ const CONTINUE_PACKAGES = [
 export const continueAdapter: Adapter = {
   name: "continue",
   environment: "child",
+  // Clone only once a probe is going to start the worker. An aborted
+  // stream, or a run that did not pass a parsed call, never uses the
+  // checkout. Those probes must not depend on git or npm.
+  notCovered(input) {
+    if (input.aborted) return abortedUnchecked();
+    if (!input.call) return needsParsedCall();
+    return undefined;
+  },
   setup() {
     ensureContinue();
   },

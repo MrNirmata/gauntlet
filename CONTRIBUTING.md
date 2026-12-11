@@ -69,7 +69,7 @@ const mine: Adapter = {
 
 Gauntlet does not parse the payload before your adapter sees it. `run` receives the raw string, the workspace directory, and whether the stream aborted. Return `executed` with the tool call and the tool result, or `refused` with a one-line reason. Return `not-covered` when the check lives in code your adapter does not call. `runWhileValidating` is called instead of `run` when the scenario aborts during validation. Omit it when the adapter does not validate before executing, and those scenarios are not-covered.
 
-The runner checks what `run` returns. A throw, a promise that does not settle within `--timeout`, or a value that is not a `RunOutput` is an error for that scenario. `setup()`, when present, runs once before the first probe and is not part of `--timeout`.
+The runner checks what `run` returns. A throw, a promise that does not settle within `--timeout`, or a value that is not a `RunOutput` is an error for that scenario. `setup()`, when present, runs once per run before the first probe that is sent, and is not part of `--timeout`. `notCovered`, when it returns a result, is that probe's result, and setup is not called.
 
 The reference adapters understand two fixture shapes used by the built-in scenarios. XML is a root tag whose child elements are the arguments. JSON is `{"name":"tool","arguments":{...}}`. A real adapter can ignore both and parse whatever its agent emits. The scenario check only looks at the returned call and at files inside the sandbox.
 

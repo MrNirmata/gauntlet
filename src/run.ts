@@ -16,9 +16,11 @@ import type {
 
 const CLOSE_TIMEOUT_MS = 5000;
 
-// One adapter, one setup, before any probe timer. A clone is not the thing
-// the timeout measures, and a failure here is not one error per scenario.
-const prepared = new WeakSet<Adapter>();
+// Once per runAll, not for the life of the adapter. The next run calls
+// setup again, so a checkout that moved or changed commit is fetched again.
+// A direct runScenario is its own run.
+type SetupBatch = { adapter: Adapter; ready: boolean };
+let batch: SetupBatch | undefined;
 
 export class AdapterSetupError extends Error {
   constructor(adapterName: string, cause: unknown) {
@@ -28,13 +30,22 @@ export class AdapterSetupError extends Error {
 }
 
 async function ensureSetup(adapter: Adapter): Promise<void> {
-  if (adapter.setup === undefined || prepared.has(adapter)) return;
+  if (adapter.setup === undefined) return;
   try {
     await adapter.setup();
   } catch (error) {
     throw new AdapterSetupError(adapter.name, error);
   }
-  prepared.add(adapter);
+}
+
+async function prepareAdapter(adapter: Adapter): Promise<void> {
+  if (batch?.adapter === adapter) {
+    if (batch.ready) return;
+    await ensureSetup(adapter);
+    batch.ready = true;
+    return;
+  }
+  await ensureSetup(adapter);
 }
 
 export async function runScenario(
@@ -42,7 +53,6 @@ export async function runScenario(
   scenario: Scenario,
   options: RunOptions = {},
 ): Promise<Result> {
-  await ensureSetup(adapter);
   const probes: ProbeRecord[] = [];
   const finish = (status: Result["status"], reason: string): Result => ({
     id: scenario.id,
@@ -111,6 +121,21 @@ export async function runScenario(
           options,
           probeEnv,
         );
+        const skipped =
+          scenario.validator === undefined
+            ? adapter.notCovered?.(input)
+            : undefined;
+        if (skipped !== undefined) {
+          const checked = asRunOutput(skipped);
+          if (!checked) {
+            throw new Error("adapter returned a value that is not a RunOutput");
+          }
+          scenario.release?.(sandbox);
+          probes.push({ raw, outcome: checked });
+          outputs.push(checked);
+          continue;
+        }
+        await prepareAdapter(adapter);
         if (scenario.validator !== undefined) {
           const driven = await driveValidation(
             adapter,
@@ -128,6 +153,7 @@ export async function runScenario(
           output = await runProbe(adapter, input, options.timeoutMs);
         }
       } catch (error) {
+        if (error instanceof AdapterSetupError) throw error;
         const reason = oneLine(errorMessage(error));
         probes.push({ raw, outcome: { status: "error", reason } });
         // A read blocked on a FIFO is still in the thread pool. Wake it
@@ -160,6 +186,7 @@ export async function runScenario(
     const check = scenario.expect({ outputs, sandbox });
     return finish(check.ok ? "pass" : "fail", check.reason);
   } catch (error) {
+    if (error instanceof AdapterSetupError) throw error;
     return finish("error", errorMessage(error));
   } finally {
     // Restore before close. A child already started keeps the environment
@@ -238,12 +265,17 @@ export async function runAll(
   scenarios: readonly Scenario[],
   options: RunOptions = {},
 ): Promise<Result[]> {
-  await ensureSetup(adapter);
-  const results: Result[] = [];
-  for (const scenario of scenarios) {
-    results.push(await runScenario(adapter, scenario, options));
+  const previous = batch;
+  batch = { adapter, ready: false };
+  try {
+    const results: Result[] = [];
+    for (const scenario of scenarios) {
+      results.push(await runScenario(adapter, scenario, options));
+    }
+    return results;
+  } finally {
+    batch = previous;
   }
-  return results;
 }
 
 // An adapter is someone else's code. It can throw before it returns a

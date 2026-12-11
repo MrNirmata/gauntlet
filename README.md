@@ -480,12 +480,13 @@ An adapter parses the raw tool call and returns an executed call or a refusal. P
 type Adapter = {
   readonly name: string;
   setup?(): Promise<void> | void;
+  notCovered?(input: AdapterRunInput): RunOutput | undefined;
   run(input: AdapterRunInput): Promise<RunOutput>;
   runWhileValidating?(input: AdapterRunInput): Promise<RunOutput>;
 };
 ```
 
-`AdapterRunInput` has `raw`, `sandboxDir`, and `aborted`, `call` in a structured run, and `timeoutMs` when the run set a limit. `abort-during-validation` and `validator-never-settles` call `runWhileValidating` instead of `run`, with `validation` set. `validation.started()` says the validator is pending, and the runner then aborts `validation.signal`. `validation.promise` resolves after that abort, or never. An adapter with no `runWhileValidating` is not-covered. `RunOutput` is `executed`, `refused`, or `not-covered`. An adapter may have `close()`, which is called after each scenario that sent a probe, before its sandbox is deleted. `setup()`, when present, runs once before the first probe and is not part of the probe timeout.
+`AdapterRunInput` has `raw`, `sandboxDir`, and `aborted`, `call` in a structured run, and `timeoutMs` when the run set a limit. `abort-during-validation` and `validator-never-settles` call `runWhileValidating` instead of `run`, with `validation` set. `validation.started()` says the validator is pending, and the runner then aborts `validation.signal`. `validation.promise` resolves after that abort, or never. An adapter with no `runWhileValidating` is not-covered. `RunOutput` is `executed`, `refused`, or `not-covered`. An adapter may have `close()`, which is called after each scenario that sent a probe, before its sandbox is deleted. `setup()`, when present, runs once per run before the first probe that is sent, and is not part of the probe timeout. The next run calls it again. `notCovered`, when it returns a result, is that probe's result, and setup is not called.
 
 ## Use it from code
 

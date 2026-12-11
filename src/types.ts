@@ -49,10 +49,14 @@ export type AdapterRunInput = {
 
 export type Adapter = {
   readonly name: string;
-  // Called once before the first probe, outside the probe timeout. An
-  // adapter that clones, installs, or builds does that here. A throw fails
-  // the run once, and no probe runs.
+  // Called once per run, before the first probe that is sent, outside the
+  // probe timeout. The next run calls it again. An adapter that clones,
+  // installs, or builds does that here. A throw fails the run once, and no
+  // probe runs. A scenario that sends no probe does not call it.
   setup?(): Promise<void> | void;
+  // When this returns a RunOutput, that is the probe result. setup is not
+  // called, and the probe timeout does not start.
+  notCovered?(input: AdapterRunInput): RunOutput | undefined;
   run(input: AdapterRunInput): Promise<RunOutput>;
   // Called instead of run when the scenario aborts during validation.
   // input.validation is set. An adapter without this is not-covered for
