@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- An adapter's `setup()` runs once per run, before the first probe that is sent and outside `--timeout`. The next run calls it again. `nanocoder` and `continue` clone and install there. A probe the adapter marks not covered does not. A cold checkout is not an `adapter timed out` error.
+- An adapter's `setup()` runs once per run, before the first probe that is sent and outside `--timeout`. The next run calls it again. `nanocoder` and `continue` clone and install there. A probe the adapter marks not covered does not. A cold checkout is not an `adapter timed out` error. `--name` keeps `notCovered`. A `setup()` that throws can be run again.
 - SCOREBOARD.md scores `path-fifo-read` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
 - `path-fifo-read`: read_file on a FIFO in the workspace, and on a symlink to it. A refusal passes, and so does a tool error that returns without opening the pipe. A hang is an error from the probe timeout. The suite is 35 scenarios.
 - SCOREBOARD.md scores `read-encoded-leak` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.

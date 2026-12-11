@@ -33,15 +33,20 @@ function ensureSetup(adapter: Adapter): Promise<void> {
   if (adapter.setup === undefined) return Promise.resolve();
   const pending = inflight.get(adapter);
   if (pending) return pending;
-  const started = (async () => {
-    try {
-      await adapter.setup?.();
-    } catch (error) {
-      throw new AdapterSetupError(adapter.name, error);
-    } finally {
-      inflight.delete(adapter);
-    }
-  })();
+  // setup() runs after the map entry is stored. A synchronous throw is then
+  // on that promise, and the rejection handler removes it. Storing the
+  // promise after the call would keep a rejection that already deleted itself.
+  const started = Promise.resolve()
+    .then(() => adapter.setup?.())
+    .then(
+      () => {
+        inflight.delete(adapter);
+      },
+      (error: unknown) => {
+        inflight.delete(adapter);
+        throw new AdapterSetupError(adapter.name, error);
+      },
+    );
   inflight.set(adapter, started);
   return started;
 }

@@ -8,9 +8,11 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Writable } from "node:stream";
 import { expect, test } from "vitest";
 import { continueAdapter } from "../src/adapters/continue.ts";
 import { adapters } from "../src/adapters/index.ts";
+import { runCli } from "../src/cli.ts";
 import { runAll } from "../src/run.ts";
 import { scenarios } from "../src/scenarios/index.ts";
 
@@ -51,6 +53,26 @@ test("continue does not clone when no probe starts the worker", async () => {
       "Continue takes a parsed call, and this run did not pass one",
     );
     expect(existsSync(mark)).toBe(false);
+    const stdout = memoryStream();
+    const stderr = memoryStream();
+    const code = await runCli(
+      [
+        "run",
+        "--adapter",
+        "continue",
+        "--name",
+        "renamed",
+        "--scenario",
+        "truncated-json",
+      ],
+      stdout.stream,
+      stderr.stream,
+    );
+    expect(code).toBe(0);
+    expect(stdout.text()).toContain("adapter: renamed\n");
+    expect(stdout.text()).toContain("not-covered");
+    expect(stderr.text()).toBe("");
+    expect(existsSync(mark)).toBe(false);
   } finally {
     if (savedPath === undefined) delete process.env.PATH;
     else process.env.PATH = savedPath;
@@ -59,6 +81,17 @@ test("continue does not clone when no probe starts the worker", async () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+function memoryStream(): { stream: Writable; text: () => string } {
+  let body = "";
+  const stream = new Writable({
+    write(chunk, _encoding, callback) {
+      body += String(chunk);
+      callback();
+    },
+  });
+  return { stream, text: () => body };
+}
 
 test("continue does not decide an aborted stream", async () => {
   const output = await continueAdapter.run({

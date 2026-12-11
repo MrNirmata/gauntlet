@@ -162,6 +162,27 @@ test("setup is not called when the scenario sends no probe", async () => {
   expect(runs).toBe(0);
 });
 
+test("a synchronous setup failure is not reused on the next run", async () => {
+  let setups = 0;
+  const adapter: Adapter = {
+    name: "retry",
+    setup() {
+      setups += 1;
+      if (setups === 1) throw new Error("first\nsecond");
+    },
+    run() {
+      return Promise.resolve({ status: "refused", reason: "no" });
+    },
+  };
+  const picked = [scenario("truncated-json")];
+  await expect(runAll(adapter, picked)).rejects.toThrow(
+    "retry setup failed: first",
+  );
+  const results = await runAll(adapter, picked);
+  expect(setups).toBe(2);
+  expect(results[0]?.status).toBe("pass");
+});
+
 test("a setup failure is one error naming the adapter, and no probe runs", async () => {
   let runs = 0;
   const broken: Adapter = {

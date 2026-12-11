@@ -1225,14 +1225,17 @@ async function resolveRunAdapter(
   // scenario that aborts during validation is not-covered under --name.
   // Keep environment, or a planted HOME is applied to a target that cannot
   // take one. Keep setup, or a cold checkout runs inside the probe timeout.
+  // Keep notCovered, or a probe that does not start the worker still clones.
   const validate = adapter.runWhileValidating?.bind(adapter);
   const setup = adapter.setup?.bind(adapter);
+  const notCovered = adapter.notCovered?.bind(adapter);
   const environment = adapter.environment;
   return {
     name: flags.name,
     run: (input) => adapter.run(input),
     ...(validate === undefined ? {} : { runWhileValidating: validate }),
     ...(setup === undefined ? {} : { setup }),
+    ...(notCovered === undefined ? {} : { notCovered }),
     ...(environment === undefined ? {} : { environment }),
     close: () => adapter.close?.() ?? Promise.resolve(),
   };
