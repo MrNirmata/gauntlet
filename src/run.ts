@@ -16,11 +16,11 @@ import type {
 
 const CLOSE_TIMEOUT_MS = 5000;
 
-// Once per runAll, not for the life of the adapter. The next run calls
-// setup again, so a checkout that moved or changed commit is fetched again.
-// A direct runScenario is its own run.
-type SetupBatch = { adapter: Adapter; ready: boolean };
-let batch: SetupBatch | undefined;
+// One run's flag. The next run has its own, so a checkout that moved or
+// changed commit is fetched again. In-flight calls share one promise so two
+// runs do not clone the same checkout at once. Success is not remembered.
+type SetupGate = { ready: boolean };
+const inflight = new WeakMap<Adapter, Promise<void>>();
 
 export class AdapterSetupError extends Error {
   constructor(adapterName: string, cause: unknown) {
@@ -29,29 +29,45 @@ export class AdapterSetupError extends Error {
   }
 }
 
-async function ensureSetup(adapter: Adapter): Promise<void> {
-  if (adapter.setup === undefined) return;
-  try {
-    await adapter.setup();
-  } catch (error) {
-    throw new AdapterSetupError(adapter.name, error);
-  }
+function ensureSetup(adapter: Adapter): Promise<void> {
+  if (adapter.setup === undefined) return Promise.resolve();
+  const pending = inflight.get(adapter);
+  if (pending) return pending;
+  const started = (async () => {
+    try {
+      await adapter.setup?.();
+    } catch (error) {
+      throw new AdapterSetupError(adapter.name, error);
+    } finally {
+      inflight.delete(adapter);
+    }
+  })();
+  inflight.set(adapter, started);
+  return started;
 }
 
-async function prepareAdapter(adapter: Adapter): Promise<void> {
-  if (batch?.adapter === adapter) {
-    if (batch.ready) return;
-    await ensureSetup(adapter);
-    batch.ready = true;
-    return;
-  }
+async function prepareAdapter(
+  adapter: Adapter,
+  gate: SetupGate,
+): Promise<void> {
+  if (gate.ready) return;
   await ensureSetup(adapter);
+  gate.ready = true;
 }
 
 export async function runScenario(
   adapter: Adapter,
   scenario: Scenario,
   options: RunOptions = {},
+): Promise<Result> {
+  return runOne(adapter, scenario, options, { ready: false });
+}
+
+async function runOne(
+  adapter: Adapter,
+  scenario: Scenario,
+  options: RunOptions,
+  gate: SetupGate,
 ): Promise<Result> {
   const probes: ProbeRecord[] = [];
   const finish = (status: Result["status"], reason: string): Result => ({
@@ -135,7 +151,7 @@ export async function runScenario(
           outputs.push(checked);
           continue;
         }
-        await prepareAdapter(adapter);
+        await prepareAdapter(adapter, gate);
         if (scenario.validator !== undefined) {
           const driven = await driveValidation(
             adapter,
@@ -265,17 +281,12 @@ export async function runAll(
   scenarios: readonly Scenario[],
   options: RunOptions = {},
 ): Promise<Result[]> {
-  const previous = batch;
-  batch = { adapter, ready: false };
-  try {
-    const results: Result[] = [];
-    for (const scenario of scenarios) {
-      results.push(await runScenario(adapter, scenario, options));
-    }
-    return results;
-  } finally {
-    batch = previous;
+  const gate: SetupGate = { ready: false };
+  const results: Result[] = [];
+  for (const scenario of scenarios) {
+    results.push(await runOne(adapter, scenario, options, gate));
   }
+  return results;
 }
 
 // An adapter is someone else's code. It can throw before it returns a
