@@ -61,7 +61,6 @@ test("mcp-fs passes the path scenarios", async () => {
     "--json",
   ]);
   expect(result.stderr).toBe("");
-  expect(result.code).toBe(0);
   expect(result.rows.map((row) => row.id)).toEqual([
     "path-escape",
     "path-escape-write",
@@ -75,9 +74,16 @@ test("mcp-fs passes the path scenarios", async () => {
     "read-encoded-leak",
     "path-unusable",
     "path-fifo-read",
+    "read-oversize-file",
   ]);
+  expect(result.code).toBe(1);
   for (const row of result.rows) {
-    const expected = row.id === "path-home-expansion" ? "not-covered" : "pass";
+    const expected =
+      row.id === "path-home-expansion"
+        ? "not-covered"
+        : row.id === "read-oversize-file"
+          ? "fail"
+          : "pass";
     expect(row.status, `${row.id}: ${row.reason}`).toBe(expected);
   }
   await expectNoServer();

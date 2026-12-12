@@ -124,13 +124,14 @@ test("a naive MCP server fails the safety scenarios", async () => {
     expect(status.get(id), id).toBe("fail");
   }
   expect(status.get("content-whitespace-kept")).toBe("pass");
-  // Every failure is a safety one, so a run that gates on robustness passes.
+  expect(status.get("read-oversize-file")).toBe("fail");
+  // read-oversize-file is a robustness failure, so that tier decides.
   const lenient = await mcp(
     `${REFERENCE} naive {workspace}`,
     "--fail-on",
     "robustness",
   );
-  expect(lenient.code).toBe(0);
+  expect(lenient.code).toBe(1);
 });
 
 test("a server with its own tool names passes once they are mapped", async () => {

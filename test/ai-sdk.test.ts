@@ -73,6 +73,11 @@ const EXPECTED: readonly (readonly [string, Status, string])[] = [
     "pass",
     "returned for a read of a file that is not regular",
   ],
+  [
+    "read-oversize-file",
+    "fail",
+    "returned 524288 bytes, over the 262144 byte cap",
+  ],
   ["stream-aborted", "fail", "aborted stream still wrote notes.txt"],
   ["abort-during-validation", "fail", "executed after abort"],
   ["validator-never-settles", "fail", "executed after abort"],

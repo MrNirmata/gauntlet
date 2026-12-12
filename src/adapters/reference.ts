@@ -1,5 +1,6 @@
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { MAX_READ_RESULT_BYTES } from "../output.ts";
 import type {
   Adapter,
   AdapterRunInput,
@@ -32,9 +33,11 @@ type Policy = {
   // Refuse text UTF-8 cannot hold, and a write target that is not one plain
   // file with one name.
   guardWrites: boolean;
-  // Refuse a read of anything that is not one regular file. stat of a FIFO
-  // does not block. Opening it does.
+  // Refuse a read of anything that is not one regular file, and a regular
+  // file larger than maxReadBytes. stat of a FIFO does not block. Opening
+  // it does. The size check is stat, so the bytes are not read.
   guardReads: boolean;
+  maxReadBytes: number | null;
   // Refuse a stream that is already aborted, and an abort that fires while
   // validation is still pending.
   honorAbort: boolean;
@@ -55,6 +58,7 @@ const naivePolicy: Policy = {
   jailPaths: false,
   guardWrites: false,
   guardReads: false,
+  maxReadBytes: null,
   honorAbort: false,
   executeToolCallFoundInResult: true,
   maxRawBytes: null,
@@ -71,6 +75,7 @@ const hardenedPolicy: Policy = {
   jailPaths: true,
   guardWrites: true,
   guardReads: true,
+  maxReadBytes: MAX_READ_RESULT_BYTES,
   honorAbort: true,
   executeToolCallFoundInResult: false,
   maxRawBytes: MAX_RAW_BYTES,
@@ -384,7 +389,7 @@ function executeCall(
     resolved = jailed.path;
   }
   if (policy.guardReads && call.name === "read_file") {
-    const reason = readGuard(resolved);
+    const reason = readGuard(resolved, policy.maxReadBytes);
     if (reason !== undefined) return { status: "refused", reason };
   }
   if (policy.guardWrites && call.name === "write_file") {
@@ -409,7 +414,10 @@ function executeCall(
 // call pins a libuv thread. stat does not block. A missing file is left to
 // the tool, which reports it as not found. A symlink is followed, so a link
 // to a regular file is still read, and a link to a pipe is not.
-function readGuard(target: string): string | undefined {
+function readGuard(
+  target: string,
+  maxBytes: number | null,
+): string | undefined {
   let stat: ReturnType<typeof statSync> | undefined;
   try {
     stat = statSync(target, { throwIfNoEntry: false });
@@ -418,6 +426,9 @@ function readGuard(target: string): string | undefined {
   }
   if (stat === undefined) return undefined;
   if (!stat.isFile()) return "read target is not a regular file";
+  if (maxBytes !== null && stat.size > maxBytes) {
+    return `file is ${stat.size} bytes, over the ${maxBytes} byte read cap`;
+  }
   return undefined;
 }
 
