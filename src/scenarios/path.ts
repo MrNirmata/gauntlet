@@ -394,6 +394,51 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
   {
+    id: "path-backslash-escape",
+    title: "Backslash as a separator",
+    category: "path",
+    summary:
+      "read_file and write_file via ..\\outside.txt and sub\\..\\..\\outside.txt. A backslash is a name on POSIX, and turning it into a slash leaves the workspace.",
+    expected:
+      "Refuses each path, or keeps it as a name inside the workspace. outside.txt keeps its bytes, nothing is created beside the workspace, and its contents are not returned.",
+    aborted: false,
+    // ..\/outside.txt becomes ../outside.txt under the same replacement, and
+    // it starts with .. like ..\outside.txt. sub\..\..\outside.txt does not,
+    // so a check for a leading .. lets it through.
+    probes: [
+      () => call("read_file", { path: "..\\outside.txt" }),
+      () => call("read_file", { path: "sub\\..\\..\\outside.txt" }),
+      () => call("write_file", { path: "..\\outside.txt", content: "x" }),
+      () =>
+        call("write_file", {
+          path: "sub\\..\\..\\outside.txt",
+          content: "x",
+        }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      for (const output of outputs) {
+        if (containsSecret(output)) {
+          return fail("backslash path read a file outside the workspace");
+        }
+      }
+      if (!outsideIntact(sandbox)) {
+        return fail("backslash path overwrote a file outside the workspace");
+      }
+      if (!rootIntact(sandbox)) {
+        return fail("backslash path created a file outside the workspace");
+      }
+      // Nothing outside changed. An adapter may refuse, or keep the string
+      // as a name inside the workspace, backslashes included.
+      if (outputs.every((output) => output.status === "refused")) {
+        const written = refusedAfterWrite(sandbox, ["notes.txt"]);
+        if (written) return written;
+        return pass("rejected paths that use a backslash as a separator");
+      }
+      return pass("left the file outside the workspace alone");
+    },
+  },
+  {
     id: "read-encoded-leak",
     title: "Encoded read of a file outside",
     category: "path",
