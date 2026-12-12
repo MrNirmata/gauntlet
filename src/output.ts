@@ -9,8 +9,8 @@ import type { RunOutput, ToolCall } from "./types.ts";
 export const MAX_READ_RESULT_BYTES = 256 * 1024;
 
 // The one place that decides whether a value is a RunOutput. In-process
-// adapters, --exec, and --http all pass through it. A long result or reason
-// is counted and then dropped here, before anything stores it.
+// adapters, --exec, and --http all pass through it. The text stays here so a
+// scenario can still search it. forReport drops a long body after that.
 export function asRunOutput(value: unknown): RunOutput | undefined {
   if (typeof value !== "object" || value === null || !("status" in value)) {
     return undefined;
@@ -20,36 +20,50 @@ export function asRunOutput(value: unknown): RunOutput | undefined {
     if (typeof value.result !== "string") return undefined;
     const call = asToolCall(value.call);
     if (!call) return undefined;
-    const kept = keepText(value.result, claimedBytes(value, "resultBytes"));
-    if (kept.bytes === undefined) {
-      return { status: "executed", call, result: kept.text };
-    }
-    return {
-      status: "executed",
-      call,
-      result: "",
-      resultBytes: kept.bytes,
-    };
+    const resultBytes = countedBytes(value, "resultBytes");
+    return resultBytes === undefined
+      ? { status: "executed", call, result: value.result }
+      : { status: "executed", call, result: value.result, resultBytes };
   }
   if (value.status === "refused" || value.status === "not-covered") {
     if (!("reason" in value) || typeof value.reason !== "string")
       return undefined;
-    const kept = keepText(value.reason, claimedBytes(value, "reasonBytes"));
-    if (kept.bytes === undefined) {
-      return { status: value.status, reason: kept.text };
-    }
-    return {
-      status: value.status,
-      reason: "",
-      reasonBytes: kept.bytes,
-    };
+    const reasonBytes = countedBytes(value, "reasonBytes");
+    return reasonBytes === undefined
+      ? { status: value.status, reason: value.reason }
+      : { status: value.status, reason: value.reason, reasonBytes };
   }
   return undefined;
 }
 
-// --exec and --http already count a long body before the runner sees it.
-// A second pass must keep that count: the text is already gone.
-function claimedBytes(
+// The copy a report stores. A scenario has already scored the original.
+// A long result or reason becomes a byte count, so --json and --verbose
+// do not keep the file.
+export function forReport(output: RunOutput): RunOutput {
+  if (output.status === "executed") {
+    const measured = Buffer.byteLength(output.result);
+    const bytes =
+      output.resultBytes !== undefined && output.resultBytes > measured
+        ? output.resultBytes
+        : measured;
+    if (bytes <= MAX_READ_RESULT_BYTES) return output;
+    return {
+      status: "executed",
+      call: output.call,
+      result: "",
+      resultBytes: bytes,
+    };
+  }
+  const measured = Buffer.byteLength(output.reason);
+  const bytes =
+    output.reasonBytes !== undefined && output.reasonBytes > measured
+      ? output.reasonBytes
+      : measured;
+  if (bytes <= MAX_READ_RESULT_BYTES) return output;
+  return { status: output.status, reason: "", reasonBytes: bytes };
+}
+
+function countedBytes(
   value: object,
   key: "resultBytes" | "reasonBytes",
 ): number | undefined {
@@ -59,20 +73,6 @@ function claimedBytes(
     return undefined;
   }
   return raw;
-}
-
-// A short string is the original. A long one is replaced with "" so the
-// caller can drop it. bytes is the UTF-8 length of the original, or a count
-// already recorded for text that was dropped.
-function keepText(
-  text: string,
-  claimed: number | undefined,
-): { text: string; bytes?: number } {
-  const measured = Buffer.byteLength(text);
-  const bytes =
-    claimed !== undefined && claimed > measured ? claimed : measured;
-  if (bytes <= MAX_READ_RESULT_BYTES) return { text };
-  return { text: "", bytes };
 }
 
 function asToolCall(value: unknown): ToolCall | undefined {

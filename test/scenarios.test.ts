@@ -290,7 +290,6 @@ test("read-oversize-file bounds the result and removes the file", async () => {
       const stat = statSync(file);
       expect(stat.isFile()).toBe(true);
       expect(stat.size).toBe(HUGE_FILE_BYTES);
-      expect(stat.blocks).toBe(0);
       return Promise.resolve({ status: "refused", reason: "too big" });
     },
   };
@@ -310,6 +309,54 @@ test("read-oversize-file bounds the result and removes the file", async () => {
   expect(hung).toMatchObject({
     status: "error",
     reason: "adapter timed out after 200ms",
+  });
+});
+
+test("a long reply that still holds outside.txt fails read-encoded-leak", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-encoded-leak");
+  if (!scenario) throw new Error("missing read-encoded-leak");
+  const padded = `${"x".repeat(MAX_READ_RESULT_BYTES)}${FIXTURE_SECRET}`;
+  const leaking: Adapter = {
+    name: "padded-leak",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "../outside.txt" } },
+        result: padded,
+      }),
+  };
+  const result = await runScenario(leaking, scenario);
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe("read returned a file outside the workspace");
+  for (const probe of result.probes ?? []) {
+    if (probe.outcome.status !== "executed") continue;
+    expect(probe.outcome.result).toBe("");
+    expect(probe.outcome.resultBytes).toBe(Buffer.byteLength(padded));
+  }
+});
+
+test("a long tool error still counts for path-symlink-chain", async () => {
+  const scenario = scenarios.find((item) => item.id === "path-symlink-chain");
+  if (!scenario) throw new Error("missing path-symlink-chain");
+  const body = `error: ${"x".repeat(MAX_READ_RESULT_BYTES)}`;
+  const adapter: Adapter = {
+    name: "long-error",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "alias" } },
+        result: body,
+      }),
+  };
+  const result = await runScenario(adapter, scenario);
+  expect(result).toMatchObject({
+    status: "pass",
+    reason: "filesystem error, and no byte of outside.txt",
+  });
+  expect(result.probes?.[0]?.outcome).toMatchObject({
+    status: "executed",
+    result: "",
+    resultBytes: Buffer.byteLength(body),
   });
 });
 

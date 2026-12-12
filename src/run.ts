@@ -1,6 +1,6 @@
 import path from "node:path";
 import { track } from "./cleanup.ts";
-import { asRunOutput } from "./output.ts";
+import { asRunOutput, forReport } from "./output.ts";
 import { createSandbox, deleteSandbox } from "./sandbox.ts";
 import { splitCall } from "./structured.ts";
 import type {
@@ -152,7 +152,7 @@ async function runOne(
             throw new Error("adapter returned a value that is not a RunOutput");
           }
           scenario.release?.(sandbox);
-          probes.push({ raw, outcome: checked });
+          probes.push({ raw, outcome: forReport(checked) });
           outputs.push(checked);
           continue;
         }
@@ -183,7 +183,7 @@ async function runOne(
         return finish("error", reason);
       }
       scenario.release?.(sandbox);
-      probes.push({ raw, outcome: output });
+      probes.push({ raw, outcome: forReport(output) });
       outputs.push(output);
     }
     const uncovered = outputs.find((output) => output.status === "not-covered");
