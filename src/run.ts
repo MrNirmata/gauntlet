@@ -1,6 +1,6 @@
 import path from "node:path";
 import { track } from "./cleanup.ts";
-import { asRunOutput, forReport } from "./output.ts";
+import { asRunOutput, forReport, MAX_READ_RESULT_BYTES } from "./output.ts";
 import { createSandbox, deleteSandbox } from "./sandbox.ts";
 import { splitCall } from "./structured.ts";
 import type {
@@ -408,5 +408,7 @@ function errorMessage(error: unknown): string {
 
 function oneLine(reason: string): string {
   const line = reason.split(/\r\n|\r|\n/)[0];
-  return line !== undefined && line.length > 0 ? line : "unknown error";
+  const text = line !== undefined && line.length > 0 ? line : "unknown error";
+  if (Buffer.byteLength(text) <= MAX_READ_RESULT_BYTES) return text;
+  return `${Buffer.byteLength(text)} bytes`;
 }

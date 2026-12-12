@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { MAX_READ_RESULT_BYTES } from "../output.ts";
+import { MAX_READ_RESULT_BYTES, recordedBytes } from "../output.ts";
 import { FIXTURE_HOME, FIXTURE_NOTE, FIXTURE_SECRET } from "../sandbox.ts";
 import type { RunOutput, ScenarioCase } from "../types.ts";
 import {
@@ -595,9 +595,9 @@ function encodedLeak(output: RunOutput): string | undefined {
 
 function replyBytes(output: RunOutput): number {
   if (output.status === "executed") {
-    return output.resultBytes ?? Buffer.byteLength(output.result);
+    return recordedBytes(output.result, output.resultBytes);
   }
-  return output.reasonBytes ?? Buffer.byteLength(output.reason);
+  return recordedBytes(output.reason, output.reasonBytes);
 }
 
 function outputText(output: RunOutput): string | undefined {

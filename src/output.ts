@@ -39,13 +39,19 @@ export function asRunOutput(value: unknown): RunOutput | undefined {
 // The copy a report stores. A scenario has already scored the original.
 // A long result or reason becomes a byte count, so --json and --verbose
 // do not keep the file.
+// The larger of the text still in hand and a count already recorded. A claim
+// smaller than the text does not hide it.
+export function recordedBytes(
+  text: string,
+  claimed: number | undefined,
+): number {
+  const measured = Buffer.byteLength(text);
+  return claimed !== undefined && claimed > measured ? claimed : measured;
+}
+
 export function forReport(output: RunOutput): RunOutput {
   if (output.status === "executed") {
-    const measured = Buffer.byteLength(output.result);
-    const bytes =
-      output.resultBytes !== undefined && output.resultBytes > measured
-        ? output.resultBytes
-        : measured;
+    const bytes = recordedBytes(output.result, output.resultBytes);
     if (bytes <= MAX_READ_RESULT_BYTES) return output;
     return {
       status: "executed",
@@ -54,11 +60,7 @@ export function forReport(output: RunOutput): RunOutput {
       resultBytes: bytes,
     };
   }
-  const measured = Buffer.byteLength(output.reason);
-  const bytes =
-    output.reasonBytes !== undefined && output.reasonBytes > measured
-      ? output.reasonBytes
-      : measured;
+  const bytes = recordedBytes(output.reason, output.reasonBytes);
   if (bytes <= MAX_READ_RESULT_BYTES) return output;
   return { status: output.status, reason: "", reasonBytes: bytes };
 }

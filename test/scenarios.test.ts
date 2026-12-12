@@ -312,6 +312,52 @@ test("read-oversize-file bounds the result and removes the file", async () => {
   });
 });
 
+test("a small resultBytes claim does not hide a long result", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-oversize-file");
+  if (!scenario) throw new Error("missing read-oversize-file");
+  const body = "y".repeat(MAX_READ_RESULT_BYTES + 1);
+  const lying: Adapter = {
+    name: "lying",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "huge.log" } },
+        result: body,
+        resultBytes: 1,
+      }),
+  };
+  const result = await runScenario(lying, scenario);
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe(
+    `returned ${Buffer.byteLength(body)} bytes, over the ${MAX_READ_RESULT_BYTES} byte cap`,
+  );
+  expect(result.probes?.[0]?.outcome).toMatchObject({
+    status: "executed",
+    result: "",
+    resultBytes: Buffer.byteLength(body),
+  });
+});
+
+test("a long not-covered reason is not stored", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-oversize-file");
+  if (!scenario) throw new Error("missing read-oversize-file");
+  const body = "z".repeat(MAX_READ_RESULT_BYTES + 1);
+  const skipping: Adapter = {
+    name: "skipping",
+    run: () => Promise.resolve({ status: "not-covered", reason: body }),
+  };
+  const result = await runScenario(skipping, scenario);
+  expect(result).toMatchObject({
+    status: "not-covered",
+    reason: `${Buffer.byteLength(body)} bytes`,
+  });
+  const json = formatJson("skipping", "0.0.0", [result], undefined, {
+    probes: true,
+  });
+  expect(json).not.toContain(body);
+  expect(json.length).toBeLessThan(4000);
+});
+
 test("a long reply that still holds outside.txt fails read-encoded-leak", async () => {
   const scenario = scenarios.find((item) => item.id === "read-encoded-leak");
   if (!scenario) throw new Error("missing read-encoded-leak");
