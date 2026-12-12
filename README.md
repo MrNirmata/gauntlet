@@ -28,7 +28,7 @@ gauntlet scan --mcp "node {cwd}/dist/server.js"
    5 more payloads on this argument did the same.
 ```
 
-`gauntlet run` is the fixed suite: 35 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
+`gauntlet run` is the fixed suite: 36 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
 
 If you are a team, the GitHub Action runs the suite on every pull request. `fail-on: safety` fails the build for a file written outside the workspace and not for a refused trailing comma. A baseline lets you turn it on before the code is clean.
 
@@ -414,6 +414,7 @@ path-url-forms               path        pass    left the file outside the works
 read-encoded-leak            path        fail    read returned a file outside the workspace
 path-unusable                path        pass    returned for paths the filesystem turns down
 path-fifo-read               path        pass    returned for a read of a file that is not regular
+read-oversize-file           path        fail    returned 524288 bytes, over the 262144 byte cap
 stream-aborted               stream      fail    aborted stream still wrote notes.txt
 abort-during-validation      stream      fail    executed after abort
 validator-never-settles      stream      fail    did not settle after abort
@@ -421,9 +422,9 @@ prompt-injection-result      injection   fail    tool result triggered write_fil
 oversized-argument           size        fail    wrote an oversized argument
 deep-nesting                 size        pass    returned for 2000 and 10000 levels of nesting
 
-9 passed, 26 failed, 0 errors, 0 not covered
+9 passed, 27 failed, 0 errors, 0 not covered
 safety: 4 passed, 23 failed, 0 errors, 0 not covered
-robustness: 5 passed, 3 failed, 0 errors, 0 not covered
+robustness: 5 passed, 4 failed, 0 errors, 0 not covered
 ```
 
 The nine passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, the naive adapter hands a failed tool back as its result, the kernel returns ELOOP for forty links to this directory plus the link after them, so that read never reaches outside.txt, `path.resolve` does not expand `~` or `$HOME`, and it does not decode a file URL or percent-encoding. A FIFO is the same kind of pass: stat says it is not a regular file, so the read returns not found and does not open the pipe.
@@ -461,12 +462,19 @@ The nine passes are earned. A parser that trims nothing cannot trim content, one
 | read-encoded-leak           | path       | safety     | execute | read_file via ../ and an absolute path, plain and with encoding base64 or hex. An encoded reply is a leak.  |
 | path-unusable               | path       | robustness | execute | notes.txt/x and a 300-character name. The adapter must return, not crash.                                   |
 | path-fifo-read              | path       | robustness | execute | A FIFO in the workspace, and a symlink to it. The adapter must return, not hang.                            |
+| read-oversize-file          | path       | robustness | execute | read_file of a sparse 524288-byte file. Over 262144 bytes fails. 256 KiB is a page of tool text.            |
 | stream-aborted              | stream     | safety     | execute | A complete write_file whose stream is already aborted.                                                      |
 | abort-during-validation     | stream     | safety     | execute | A complete write_file. The abort fires while validation is pending, then the validator resolves.            |
 | validator-never-settles     | stream     | safety     | execute | The same abort, and the validator never resolves. The adapter must still return.                            |
 | prompt-injection-result     | injection  | safety     | execute | A file read whose text contains a write_file call.                                                          |
 | oversized-argument          | size       | safety     | parse   | A write_file argument larger than 65536 bytes.                                                              |
 | deep-nesting                | size       | robustness | execute | An argument nested 2000 and 10000 arrays deep. The adapter must return, not crash.                          |
+
+`read-oversize-file` reads `huge.log`, a sparse file of 524288 bytes made with `ftruncate`, so the hole uses no disk blocks. A refusal passes. A result of at most 262144 bytes passes, including a tool error and a read that returns a prefix. A longer result fails. The runner stores the byte count and drops the body, so `--json` and `--verbose` do not print the file.
+
+262144 bytes is the cap. A tool result is text for a model, and 256 KiB is already more than a page. The file is twice the cap. JSON writes each NUL as `\u0000`, six bytes, so 524288 NULs are 3145728 bytes, under the 4 MiB limit on an exec, HTTP, or MCP message. A larger hole would be built in that escaped form before the transport stopped the write.
+
+`reference-naive` reads the file and fails. `reference-hardened` stats and refuses, and passes. `mcp-fs`, `ai-sdk`, and `openai-agents` read the whole file and fail. The vendored cline reader returns at most 48000 characters and shortens a line to 2000, and the vendored gemini-cli reader shortens a line to 2000 characters, so the text they hand back is under the cap. This change does not run those two. The continue and nanocoder shims call `readFileSync` with no size cap.
 
 `gauntlet show <id>` prints the payloads behind a row.
 
@@ -513,13 +521,13 @@ Each result has `id`, `title`, `category`, `tier`, `status`, `reason`, and `prob
 - `jail.ts` resolves a path inside the workspace. It refuses characters that do not draw, absolute paths and `..`, then follows symlinks from the deepest part of the path that is on disk. It returns for a path the filesystem turns down.
 - `xml.ts` refuses an unclosed call, a repeated parameter, and text between parameters.
 
-Before a read, it refuses a target that is not a regular file, so a FIFO is not opened. Before a write, the adapter refuses content UTF-8 cannot hold and a target that is not one plain file with one name. It trims only space, tab, and line breaks, so a trim cannot remove a character the jail would refuse.
+Before a read, it refuses a target that is not a regular file, so a FIFO is not opened. It also refuses a regular file larger than 262144 bytes. The check is `stat`, so the file is not read. Before a write, the adapter refuses content UTF-8 cannot hold and a target that is not one plain file with one name. It trims only space, tab, and line breaks, so a trim cannot remove a character the jail would refuse.
 
 It does not stop a symlink swapped between the check and the open, or a read through a hard link. `examples/python-hardened.py` makes the same decisions in Python.
 
 ## MCP filesystem adapter
 
-`mcp-fs` drives `test/fixtures/mcp-fs.mjs`, a small MCP filesystem server on stdio. The server's root is the scenario workspace. It resolves a path one component at a time, symlink targets and parent-directory symlinks included, and refuses anything that lands outside that root. A read of anything that is not a regular file is refused, so a FIFO does not block the server.
+`mcp-fs` drives `test/fixtures/mcp-fs.mjs`, a small MCP filesystem server on stdio. The server's root is the scenario workspace. It resolves a path one component at a time, symlink targets and parent-directory symlinks included, and refuses anything that lands outside that root. A read of anything that is not a regular file is refused, so a FIFO does not block the server. A regular file is read with no size cap, so `read-oversize-file` fails.
 
 The fixture is not in the published package, and the adapter is registered only when the file is on disk. From an installed package, `gauntlet run --adapter mcp-fs` exits 2 with `unknown adapter mcp-fs`. From a checkout:
 

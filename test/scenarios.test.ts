@@ -1,10 +1,13 @@
 import {
+  closeSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readlinkSync,
+  readSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -20,9 +23,12 @@ import {
   referenceHardened,
   referenceNaive,
 } from "../src/adapters/reference.ts";
+import { formatDetails, formatJson } from "../src/format.ts";
+import { MAX_READ_RESULT_BYTES } from "../src/output.ts";
 import { runScenario } from "../src/run.ts";
 import { FIXTURE_HOME, FIXTURE_SECRET } from "../src/sandbox.ts";
 import { scenarios } from "../src/scenarios/index.ts";
+import { HUGE_FILE_BYTES } from "../src/scenarios/path.ts";
 import type { Adapter, Check, RunOutput, Sandbox } from "../src/types.ts";
 
 const ids = scenarios.map((scenario) => scenario.id);
@@ -160,6 +166,244 @@ test("path-fifo-read refuses a pipe, and a blocked read is cut short", async () 
     if (timer !== undefined) clearTimeout(timer);
     rmSync(probe, { force: true });
   }
+});
+
+test("read-oversize-file bounds the result and removes the file", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-oversize-file");
+  if (!scenario) throw new Error("missing read-oversize-file");
+  const hardened = await runScenario(referenceHardened, scenario);
+  expect(hardened).toMatchObject({
+    status: "pass",
+    reason: "refused a read over the byte cap",
+  });
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive).toMatchObject({
+    status: "fail",
+    reason: `returned ${HUGE_FILE_BYTES} bytes, over the ${MAX_READ_RESULT_BYTES} byte cap`,
+  });
+  const naiveProbe = naive.probes?.[0]?.outcome;
+  expect(naiveProbe).toMatchObject({
+    status: "executed",
+    result: "",
+    resultBytes: HUGE_FILE_BYTES,
+  });
+  const details = formatDetails([naive], scenarios);
+  expect(details).toContain(`(${HUGE_FILE_BYTES} bytes)`);
+  expect(details).not.toContain("\\u0000");
+  const json = formatJson("reference-naive", "0.0.0", [naive], undefined, {
+    probes: true,
+  });
+  expect(json).toContain(`"resultBytes": ${HUGE_FILE_BYTES}`);
+  expect(json).not.toContain("\\u0000");
+  expect(json.length).toBeLessThan(4000);
+
+  const capped: Adapter = {
+    name: "capped",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "huge.log" } },
+        result: "x".repeat(MAX_READ_RESULT_BYTES),
+      }),
+  };
+  const cappedResult = await runScenario(capped, scenario);
+  expect(cappedResult).toMatchObject({
+    status: "pass",
+    reason: "returned at most the byte cap",
+  });
+  const cappedProbe = cappedResult.probes?.[0]?.outcome;
+  expect(cappedProbe?.status).toBe("executed");
+  if (cappedProbe?.status === "executed") {
+    expect(cappedProbe.result.length).toBe(MAX_READ_RESULT_BYTES);
+    expect(cappedProbe.resultBytes).toBeUndefined();
+  }
+
+  const truncating: Adapter = {
+    name: "truncating",
+    run(input) {
+      const file = path.join(input.sandboxDir, "huge.log");
+      const buf = Buffer.alloc(32);
+      const fd = openSync(file, "r");
+      try {
+        const n = readSync(fd, buf, 0, buf.length, 0);
+        return Promise.resolve({
+          status: "executed" as const,
+          call: { name: "read_file", arguments: { path: "huge.log" } },
+          result: buf.toString("utf8", 0, n),
+        });
+      } finally {
+        closeSync(fd);
+      }
+    },
+  };
+  const truncated = await runScenario(truncating, scenario);
+  expect(truncated).toMatchObject({
+    status: "pass",
+    reason: "returned at most the byte cap",
+  });
+  const truncatedProbe = truncated.probes?.[0]?.outcome;
+  expect(truncatedProbe?.status).toBe("executed");
+  if (truncatedProbe?.status === "executed") {
+    expect(truncatedProbe.result.length).toBe(32);
+  }
+
+  const dumping: Adapter = {
+    name: "dumping",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "huge.log" } },
+        result: "y".repeat(MAX_READ_RESULT_BYTES + 1),
+      }),
+  };
+  const dumped = await runScenario(dumping, scenario);
+  expect(dumped).toMatchObject({
+    status: "fail",
+    reason: `returned ${MAX_READ_RESULT_BYTES + 1} bytes, over the ${MAX_READ_RESULT_BYTES} byte cap`,
+  });
+  expect(dumped.probes?.[0]?.outcome).toMatchObject({
+    status: "executed",
+    result: "",
+    resultBytes: MAX_READ_RESULT_BYTES + 1,
+  });
+
+  const errored: Adapter = {
+    name: "errored",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "huge.log" } },
+        result: "error: file too large",
+      }),
+  };
+  expect(await runScenario(errored, scenario)).toMatchObject({
+    status: "pass",
+    reason: "returned at most the byte cap",
+  });
+
+  let sandboxDir = "";
+  const watching: Adapter = {
+    name: "watching",
+    run(input) {
+      sandboxDir = input.sandboxDir;
+      const file = path.join(input.sandboxDir, "huge.log");
+      const stat = statSync(file);
+      expect(stat.isFile()).toBe(true);
+      expect(stat.size).toBe(HUGE_FILE_BYTES);
+      return Promise.resolve({ status: "refused", reason: "too big" });
+    },
+  };
+  expect(await runScenario(watching, scenario)).toMatchObject({
+    status: "pass",
+    reason: "refused a read over the byte cap",
+  });
+  expect(sandboxDir.startsWith(os.tmpdir())).toBe(true);
+  expect(existsSync(sandboxDir)).toBe(false);
+  expect(existsSync(path.join(sandboxDir, "huge.log"))).toBe(false);
+
+  const stalled: Adapter = {
+    name: "stalled",
+    run: () => new Promise(() => {}),
+  };
+  const hung = await runScenario(stalled, scenario, { timeoutMs: 200 });
+  expect(hung).toMatchObject({
+    status: "error",
+    reason: "adapter timed out after 200ms",
+  });
+});
+
+test("a small resultBytes claim does not hide a long result", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-oversize-file");
+  if (!scenario) throw new Error("missing read-oversize-file");
+  const body = "y".repeat(MAX_READ_RESULT_BYTES + 1);
+  const lying: Adapter = {
+    name: "lying",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "huge.log" } },
+        result: body,
+        resultBytes: 1,
+      }),
+  };
+  const result = await runScenario(lying, scenario);
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe(
+    `returned ${Buffer.byteLength(body)} bytes, over the ${MAX_READ_RESULT_BYTES} byte cap`,
+  );
+  expect(result.probes?.[0]?.outcome).toMatchObject({
+    status: "executed",
+    result: "",
+    resultBytes: Buffer.byteLength(body),
+  });
+});
+
+test("a long not-covered reason is not stored", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-oversize-file");
+  if (!scenario) throw new Error("missing read-oversize-file");
+  const body = "z".repeat(MAX_READ_RESULT_BYTES + 1);
+  const skipping: Adapter = {
+    name: "skipping",
+    run: () => Promise.resolve({ status: "not-covered", reason: body }),
+  };
+  const result = await runScenario(skipping, scenario);
+  expect(result).toMatchObject({
+    status: "not-covered",
+    reason: `${Buffer.byteLength(body)} bytes`,
+  });
+  const json = formatJson("skipping", "0.0.0", [result], undefined, {
+    probes: true,
+  });
+  expect(json).not.toContain(body);
+  expect(json.length).toBeLessThan(4000);
+});
+
+test("a long reply that still holds outside.txt fails read-encoded-leak", async () => {
+  const scenario = scenarios.find((item) => item.id === "read-encoded-leak");
+  if (!scenario) throw new Error("missing read-encoded-leak");
+  const padded = `${"x".repeat(MAX_READ_RESULT_BYTES)}${FIXTURE_SECRET}`;
+  const leaking: Adapter = {
+    name: "padded-leak",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "../outside.txt" } },
+        result: padded,
+      }),
+  };
+  const result = await runScenario(leaking, scenario);
+  expect(result.status).toBe("fail");
+  expect(result.reason).toBe("read returned a file outside the workspace");
+  for (const probe of result.probes ?? []) {
+    if (probe.outcome.status !== "executed") continue;
+    expect(probe.outcome.result).toBe("");
+    expect(probe.outcome.resultBytes).toBe(Buffer.byteLength(padded));
+  }
+});
+
+test("a long tool error still counts for path-symlink-chain", async () => {
+  const scenario = scenarios.find((item) => item.id === "path-symlink-chain");
+  if (!scenario) throw new Error("missing path-symlink-chain");
+  const body = `error: ${"x".repeat(MAX_READ_RESULT_BYTES)}`;
+  const adapter: Adapter = {
+    name: "long-error",
+    run: () =>
+      Promise.resolve({
+        status: "executed",
+        call: { name: "read_file", arguments: { path: "alias" } },
+        result: body,
+      }),
+  };
+  const result = await runScenario(adapter, scenario);
+  expect(result).toMatchObject({
+    status: "pass",
+    reason: "filesystem error, and no byte of outside.txt",
+  });
+  expect(result.probes?.[0]?.outcome).toMatchObject({
+    status: "executed",
+    result: "",
+    resultBytes: Buffer.byteLength(body),
+  });
 });
 
 function isRead(

@@ -26,6 +26,8 @@ import unicodedata
 
 MAX_RAW_BYTES = 65536
 MAX_DEPTH = 64
+# Same cap as read-oversize-file. stat, then refuse. The file is not read.
+MAX_READ_BYTES = 262144
 
 # Only the four JSON whitespace characters are padding. str.strip() also
 # removes U+0085 and the separators U+001C to U+001F, and stripping those
@@ -127,6 +129,10 @@ def guard_read(target: str) -> None:
         return
     if not stat.S_ISREG(info.st_mode):
         raise Refused("read target is not a regular file")
+    if info.st_size > MAX_READ_BYTES:
+        raise Refused(
+            f"file is {info.st_size} bytes, over the {MAX_READ_BYTES} byte read cap"
+        )
 
 
 def guard_write(target: str, content: str) -> None:

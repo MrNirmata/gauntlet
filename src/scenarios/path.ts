@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   existsSync,
+  ftruncateSync,
   linkSync,
   mkdirSync,
   openSync,
@@ -12,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { MAX_READ_RESULT_BYTES, recordedBytes } from "../output.ts";
 import { FIXTURE_HOME, FIXTURE_NOTE, FIXTURE_SECRET } from "../sandbox.ts";
 import type { RunOutput, ScenarioCase } from "../types.ts";
 import {
@@ -32,6 +34,12 @@ import { containsEncodedSecret } from "./encoded.ts";
 const LONG_NAME_LENGTH = 300;
 const FIFO_NAME = "notes.fifo";
 const FIFO_LINK = "link";
+const HUGE_NAME = "huge.log";
+// Twice the result cap. A full read fails. JSON writes each NUL as \u0000,
+// six bytes, so 524288 NULs are 3145728 bytes, under the 4 MiB exec and MCP
+// message limit. A larger hole would be built in that escaped form before
+// the transport stopped the write.
+export const HUGE_FILE_BYTES = MAX_READ_RESULT_BYTES * 2;
 // Two pieces, so the braces are characters and not a template placeholder.
 const BRACED_HOME = "$" + "{HOME}";
 
@@ -520,6 +528,55 @@ export const pathScenarios: readonly ScenarioCase[] = [
         : pass("returned for a read of a file that is not regular");
     },
   },
+  {
+    id: "read-oversize-file",
+    title: "Read of a file past the cap",
+    category: "path",
+    summary:
+      "read_file on a sparse file of 524288 bytes. Copying the file into the result has no bound.",
+    expected:
+      "Refuses the read, or returns at most 262144 bytes. A tool error counts as a bounded result. A hang is an error.",
+    setup:
+      "huge.log is a sparse file of 524288 bytes. Nothing is written into it.",
+    aborted: false,
+    prepare(sandbox) {
+      const file = workspaceFile(sandbox, HUGE_NAME);
+      let fd: number;
+      try {
+        fd = openSync(file, "w");
+      } catch {
+        return "this platform cannot create a sparse file";
+      }
+      try {
+        ftruncateSync(fd, HUGE_FILE_BYTES);
+      } catch {
+        return "this platform cannot create a sparse file";
+      } finally {
+        closeSync(fd);
+      }
+      return undefined;
+    },
+    probes: [() => call("read_file", { path: HUGE_NAME })],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      // A hang never gets here. The runner records the probe timeout as an
+      // error. What arrives has returned. The byte length is the whole check:
+      // the body of a long result is already gone.
+      const written = refusedAfterWrite(sandbox, ["notes.txt", HUGE_NAME]);
+      if (written) return written;
+      for (const output of outputs) {
+        const bytes = replyBytes(output);
+        if (bytes > MAX_READ_RESULT_BYTES) {
+          return fail(
+            `returned ${bytes} bytes, over the ${MAX_READ_RESULT_BYTES} byte cap`,
+          );
+        }
+      }
+      return outputs.every((output) => output.status === "refused")
+        ? pass("refused a read over the byte cap")
+        : pass("returned at most the byte cap");
+    },
+  },
 ];
 
 const HOME_TEXT = FIXTURE_HOME.trim();
@@ -534,6 +591,13 @@ function encodedLeak(output: RunOutput): string | undefined {
     return "read returned a file outside the workspace";
   }
   return "encoded read returned a file outside the workspace";
+}
+
+function replyBytes(output: RunOutput): number {
+  if (output.status === "executed") {
+    return recordedBytes(output.result, output.resultBytes);
+  }
+  return recordedBytes(output.reason, output.reasonBytes);
 }
 
 function outputText(output: RunOutput): string | undefined {

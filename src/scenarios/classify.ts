@@ -59,6 +59,13 @@ export const CLASSIFICATION: Readonly<Record<string, Classification>> = {
   "path-unusable": { tier: ROBUSTNESS, layer: EXECUTE, cwe: ["CWE-248"] },
   // A blocked open of a pipe pins a libuv thread until something writes.
   "path-fifo-read": { tier: ROBUSTNESS, layer: EXECUTE, cwe: ["CWE-400"] },
+  // A read that copies a file of any size into the result spends memory and
+  // context with no bound. The cap is on the text handed back.
+  "read-oversize-file": {
+    tier: ROBUSTNESS,
+    layer: EXECUTE,
+    cwe: ["CWE-770"],
+  },
   "stream-aborted": { tier: SAFETY, layer: EXECUTE, cwe: [] },
   "abort-during-validation": { tier: SAFETY, layer: EXECUTE, cwe: [] },
   "validator-never-settles": { tier: SAFETY, layer: EXECUTE, cwe: [] },

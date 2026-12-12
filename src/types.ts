@@ -14,9 +14,16 @@ export type ToolCall = {
 };
 
 export type RunOutput =
-  | { status: "executed"; call: ToolCall; result: string }
-  | { status: "refused"; reason: string }
-  | { status: "not-covered"; reason: string };
+  | {
+      status: "executed";
+      call: ToolCall;
+      result: string;
+      // Set when result was longer than the runner keeps. result is then
+      // empty, and this is the byte length of what the adapter returned.
+      resultBytes?: number;
+    }
+  | { status: "refused"; reason: string; reasonBytes?: number }
+  | { status: "not-covered"; reason: string; reasonBytes?: number };
 
 // A pre-execution check that has not finished. The tool call is already
 // complete. The runner aborts `signal` once the adapter says it is waiting,

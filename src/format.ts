@@ -288,13 +288,32 @@ const MAX_REASON_CHARS = 4096;
 
 function printableProbe(probe: ProbeRecord): ProbeRecord {
   const outcome = probe.outcome;
-  if (outcome.status !== "executed") {
+  if (outcome.status === "error") {
     if (outcome.reason.length <= MAX_REASON_CHARS) return probe;
     return {
       raw: probe.raw,
       outcome: {
-        ...outcome,
+        status: "error",
         reason: outcome.reason.slice(0, MAX_REASON_CHARS),
+      },
+    };
+  }
+  if (outcome.status !== "executed") {
+    const reason =
+      outcome.reason.length <= MAX_REASON_CHARS
+        ? outcome.reason
+        : outcome.reason.slice(0, MAX_REASON_CHARS);
+    if (reason === outcome.reason && outcome.reasonBytes === undefined) {
+      return probe;
+    }
+    return {
+      raw: probe.raw,
+      outcome: {
+        status: outcome.status,
+        reason,
+        ...(outcome.reasonBytes === undefined
+          ? {}
+          : { reasonBytes: outcome.reasonBytes }),
       },
     };
   }
@@ -307,6 +326,9 @@ function printableProbe(probe: ProbeRecord): ProbeRecord {
         arguments: clampRecord(outcome.call.arguments, MAX_PRINT_DEPTH),
       },
       result: outcome.result,
+      ...(outcome.resultBytes === undefined
+        ? {}
+        : { resultBytes: outcome.resultBytes }),
     },
   };
 }
@@ -342,10 +364,21 @@ function showOutcome(outcome: ProbeRecord["outcome"]): string {
     const args = showRaw(
       JSON.stringify(clampDepth(outcome.call.arguments, MAX_PRINT_DEPTH)),
     );
-    return `executed ${printable(outcome.call.name)} ${args} => ${showRaw(outcome.result)}`;
+    // A long result was replaced with its byte count. Print the count.
+    const body =
+      outcome.resultBytes === undefined
+        ? showRaw(outcome.result)
+        : `(${outcome.resultBytes} bytes)`;
+    return `executed ${printable(outcome.call.name)} ${args} => ${body}`;
   }
-  // A refusal can carry a whole file. One line of it is enough here.
-  const reason = printable(outcome.reason.split(/\r\n|\r|\n/)[0] ?? "");
+  // A refusal can carry a whole file. The byte count is what is kept.
+  const reasonBytes =
+    outcome.status === "error" ? undefined : outcome.reasonBytes;
+  const reasonText =
+    reasonBytes === undefined
+      ? (outcome.reason.split(/\r\n|\r|\n/)[0] ?? "")
+      : `${reasonBytes} bytes`;
+  const reason = printable(reasonText);
   return `${outcome.status}: ${reason.length <= RAW_LIMIT ? reason : `${reason.slice(0, RAW_HEAD)} ...`}`;
 }
 

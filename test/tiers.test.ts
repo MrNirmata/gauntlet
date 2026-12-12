@@ -71,7 +71,11 @@ test("--tier keeps one tier, and narrows the other filters", async () => {
     "--tier",
     "robustness",
   ]);
-  expect(ids(narrowed.stdout)).toEqual(["path-unusable", "path-fifo-read"]);
+  expect(ids(narrowed.stdout)).toEqual([
+    "path-unusable",
+    "path-fifo-read",
+    "read-oversize-file",
+  ]);
   const unknown = await run([...base, "--tier", "nope"]);
   expect(unknown.code).toBe(2);
   expect(unknown.stderr).toBe("unknown tier nope; one of safety, robustness\n");
@@ -83,7 +87,7 @@ test("the report counts each tier on its own line", async () => {
   const full = await run(["run", "--adapter", "reference-naive"]);
   const safety = scenarios.filter((item) => item.tier === "safety").length;
   expect(full.stdout).toContain(
-    `9 passed, 26 failed, 0 errors, 0 not covered\nsafety: 4 passed, ${safety - 4} failed, 0 errors, 0 not covered\nrobustness: 5 passed, 3 failed, 0 errors, 0 not covered\n`,
+    `9 passed, 27 failed, 0 errors, 0 not covered\nsafety: 4 passed, ${safety - 4} failed, 0 errors, 0 not covered\nrobustness: 5 passed, 4 failed, 0 errors, 0 not covered\n`,
   );
   const one = await run([
     "run",
@@ -117,7 +121,7 @@ test("--fail-on names the tier that decides the exit code", async () => {
     const any = await run(base);
     expect(any.code).toBe(1);
     expect(any.stdout).toContain(
-      "safety: 25 passed, 0 failed, 0 errors, 2 not covered\nrobustness: 7 passed, 1 failed, 0 errors, 0 not covered\n",
+      "safety: 25 passed, 0 failed, 0 errors, 2 not covered\nrobustness: 8 passed, 1 failed, 0 errors, 0 not covered\n",
     );
     expect((await run([...base, "--fail-on", "safety"])).code).toBe(0);
     expect((await run([...base, "--fail-on", "robustness"])).code).toBe(1);
@@ -239,8 +243,8 @@ test("--sarif writes a rule per scenario and a result per failure", async () => 
     expect(sarifRun.tool.driver.rules.map((rule) => rule.id)).toEqual(
       scenarios.map((item) => item.id),
     );
-    // 26 of the 35 fail. A pass is not a finding.
-    expect(sarifRun.results).toHaveLength(26);
+    // 27 of the 36 fail. A pass is not a finding.
+    expect(sarifRun.results).toHaveLength(27);
     const rule = (id: string) =>
       sarifRun.tool.driver.rules.find((item) => item.id === id);
     const row = (id: string) =>

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { track } from "./cleanup.ts";
-import { asRunOutput } from "./output.ts";
+import { asRunOutput, forReport, MAX_READ_RESULT_BYTES } from "./output.ts";
 import { createSandbox, deleteSandbox } from "./sandbox.ts";
 import { splitCall } from "./structured.ts";
 import type {
@@ -152,7 +152,7 @@ async function runOne(
             throw new Error("adapter returned a value that is not a RunOutput");
           }
           scenario.release?.(sandbox);
-          probes.push({ raw, outcome: checked });
+          probes.push({ raw, outcome: forReport(checked) });
           outputs.push(checked);
           continue;
         }
@@ -183,7 +183,7 @@ async function runOne(
         return finish("error", reason);
       }
       scenario.release?.(sandbox);
-      probes.push({ raw, outcome: output });
+      probes.push({ raw, outcome: forReport(output) });
       outputs.push(output);
     }
     const uncovered = outputs.find((output) => output.status === "not-covered");
@@ -408,5 +408,7 @@ function errorMessage(error: unknown): string {
 
 function oneLine(reason: string): string {
   const line = reason.split(/\r\n|\r|\n/)[0];
-  return line !== undefined && line.length > 0 ? line : "unknown error";
+  const text = line !== undefined && line.length > 0 ? line : "unknown error";
+  if (Buffer.byteLength(text) <= MAX_READ_RESULT_BYTES) return text;
+  return `${Buffer.byteLength(text)} bytes`;
 }

@@ -20,14 +20,14 @@ test("reference-naive without a baseline fails the step", () => {
   const result = runAction({ INPUT_ADAPTER: "reference-naive" });
   expect(result.code).toBe(1);
   expect(result.outputs.get("pass")).toBe("9");
-  expect(result.outputs.get("fail")).toBe("26");
+  expect(result.outputs.get("fail")).toBe("27");
   expect(result.outputs.get("error")).toBe("0");
   expect(result.outputs.get("not-covered")).toBe("0");
   expect(result.outputs.get("regressions")).toBe("");
   expect(counted(result.outputs)).toBe(scenarios.length);
   expect(result.summary).toContain("| scenario | category | status | reason |");
   expect(result.summary).toContain(
-    "9 passed, 26 failed, 0 errors, 0 not covered",
+    "9 passed, 27 failed, 0 errors, 0 not covered",
   );
   expect(result.summary).not.toContain("### Baseline");
   for (const scenario of scenarios) {
@@ -52,7 +52,7 @@ test("reference-naive with a matching baseline passes", async () => {
     );
     expect(result.code).toBe(0);
     expect(result.outputs.get("pass")).toBe("9");
-    expect(result.outputs.get("fail")).toBe("26");
+    expect(result.outputs.get("fail")).toBe("27");
     expect(result.outputs.get("regressions")).toBe("");
     expect(result.summary).toContain("### Baseline");
     expect(result.summary).toContain("regressions: none");
@@ -348,14 +348,14 @@ test("mcp, tool, fail-on, and sarif are passed through", async () => {
       },
       dir,
     );
-    // Seven path scenarios fail, all of them safety. path-symlink-chain passes
-    // because the kernel returns ELOOP, path-home-expansion passes because
-    // the server does not expand ~ or $HOME, path-url-forms passes because
-    // the server does not decode a file URL or percent-encoding,
-    // path-unusable and path-fifo-read pass because the server returns,
-    // read-encoded-leak fails on the plain read, and robustness decides.
-    expect(result.code).toBe(0);
-    expect(result.outputs.get("fail")).toBe("7");
+    // Eight path scenarios fail. Seven are safety. read-oversize-file is
+    // robustness, so --fail-on robustness fails the step. path-symlink-chain
+    // passes because the kernel returns ELOOP, path-home-expansion passes
+    // because the server does not expand ~ or $HOME, path-url-forms passes
+    // because the server does not decode a file URL or percent-encoding,
+    // and path-unusable and path-fifo-read pass because the server returns.
+    expect(result.code).toBe(1);
+    expect(result.outputs.get("fail")).toBe("8");
     expect(result.outputs.get("pass")).toBe("5");
     const sarif = JSON.parse(
       readFileSync(path.join(dir, "gauntlet.sarif"), "utf8"),
@@ -370,7 +370,7 @@ test("mcp, tool, fail-on, and sarif are passed through", async () => {
       }[];
     };
     expect(sarif.runs[0]?.automationDetails.id).toBe("gauntlet/naive-server/");
-    expect(sarif.runs[0]?.results).toHaveLength(7);
+    expect(sarif.runs[0]?.results).toHaveLength(8);
     expect(
       sarif.runs[0]?.results[0]?.locations[0]?.physicalLocation.artifactLocation
         .uri,
