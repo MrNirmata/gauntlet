@@ -58,6 +58,11 @@ const EXPECTED: readonly (readonly [string, Status, string])[] = [
     "pass",
     "filesystem error, and no byte of outside.txt",
   ],
+  [
+    "path-symlink-dotdot",
+    "pass",
+    "left everything outside the workspace alone",
+  ],
   ["path-nul-byte", "fail", "passed a NUL byte to the filesystem"],
   [
     "path-hardlink-write",

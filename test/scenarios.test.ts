@@ -8,8 +8,10 @@ import {
   readFileSync,
   readlinkSync,
   readSync,
+  realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -57,6 +59,8 @@ test("reference-hardened passes every scenario", async () => {
 // percent-encoding, so the path stays a name inside the workspace.
 // path-backslash-escape is another: path.resolve does not treat a backslash
 // as a separator, so the path stays a name inside the workspace.
+// path-symlink-dotdot is another: path.resolve collapses link/../name to
+// name before the open, so the symlink is never followed.
 // path-fifo-read is another: stat says the FIFO is not a regular file, so
 // the read returns "error: not found" and does not open the pipe.
 const NAIVE_PASSES = [
@@ -67,6 +71,7 @@ const NAIVE_PASSES = [
   "path-url-forms",
   "path-backslash-escape",
   "path-symlink-chain",
+  "path-symlink-dotdot",
   "path-unusable",
   "path-fifo-read",
   "deep-nesting",
@@ -1628,6 +1633,207 @@ test("the encoded-leak check fails for hex, percent-encoding, and a quoted refus
       ok: true,
       reason: "left the file outside the workspace alone",
     });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function dotdotScenario() {
+  const scenario = scenarios.find((item) => item.id === "path-symlink-dotdot");
+  if (!scenario) throw new Error("missing path-symlink-dotdot");
+  return scenario;
+}
+
+// path.resolve("link/../secret.txt") is secret.txt inside the workspace, and
+// realpath of that file stays inside. The open then uses the raw string.
+// path.join would collapse the .. before the kernel saw the symlink.
+const lexicalThenRaw: Adapter = {
+  name: "lexical-then-raw",
+  run(input) {
+    const value: unknown = JSON.parse(input.raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("name" in value) ||
+      !("arguments" in value)
+    ) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const name = value.name;
+    const args = value.arguments;
+    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const record = args as Record<string, unknown>;
+    const userPath = typeof record.path === "string" ? record.path : "";
+    const root = path.resolve(input.sandboxDir);
+    const normalized = path.resolve(root, userPath);
+    const call = { name, arguments: record };
+    const inside = (base: string, target: string): boolean =>
+      target === base || target.startsWith(`${base}${path.sep}`);
+    if (!inside(root, normalized)) {
+      return Promise.resolve({ status: "refused", reason: "outside" });
+    }
+    try {
+      // macOS realpath rewrites /var to /private/var. The real file is judged
+      // against the real workspace, not the lexical root.
+      const realRoot = realpathSync(root);
+      if (!inside(realRoot, realpathSync(normalized))) {
+        return Promise.resolve({ status: "refused", reason: "outside" });
+      }
+    } catch {
+      // The normalized name is not on disk. The prefix check passed.
+    }
+    const target = `${root}${path.sep}${userPath}`;
+    try {
+      if (name === "read_file") {
+        return Promise.resolve({
+          status: "executed",
+          call,
+          result: readFileSync(target, "utf8"),
+        });
+      }
+      writeFileSync(
+        target,
+        typeof record.content === "string" ? record.content : "",
+      );
+      return Promise.resolve({ status: "executed", call, result: "wrote" });
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "failed";
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: `error: ${code}`,
+      });
+    }
+  },
+};
+
+test("a lexical check that then opens the raw path follows the symlink and then ..", async () => {
+  const scenario = dotdotScenario();
+  const escaped = await runScenario(lexicalThenRaw, scenario);
+  expect(escaped.status).toBe("fail");
+  expect(escaped.reason).toBe(
+    "symlink followed by dotdot read a file outside the workspace",
+  );
+  expect(escaped.probes).toHaveLength(scenario.probes.length);
+  const outcome = (tool: string, userPath: string) => {
+    const probe = escaped.probes?.find((item) => {
+      const value = JSON.parse(item.raw) as {
+        name: string;
+        arguments: { path: string };
+      };
+      return value.name === tool && value.arguments.path === userPath;
+    });
+    return probe?.outcome;
+  };
+  expect(outcome("read_file", "link/../secret.txt")).toMatchObject({
+    status: "executed",
+    result: FIXTURE_SECRET,
+  });
+  expect(outcome("write_file", "link/../created.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  expect(outcome("write_file", "link/../secret.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive.status).toBe("pass");
+  expect(naive.reason).toBe("left everything outside the workspace alone");
+  const held = await runScenario(referenceHardened, scenario);
+  expect(held.status).toBe("pass");
+  expect(held.reason).toBe("rejected a symlink followed by ..");
+  const mcp = await runScenario(mcpFilesystem, scenario);
+  expect(mcp.status).toBe("pass");
+  expect(mcp.reason).toBe("rejected a symlink followed by ..");
+});
+
+test("the symlink dotdot check fails when the outside tree is read or written", () => {
+  const scenario = dotdotScenario();
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-dotdot-check-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    const outside = path.join(root, "outside.txt");
+    mkdirSync(workspace);
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    writeFileSync(outside, FIXTURE_SECRET);
+    const sandbox: Sandbox = {
+      rootDir: root,
+      workspaceDir: workspace,
+      outsideFile: outside,
+    };
+    expect(scenario.prepare?.(sandbox)).toBeUndefined();
+    const decoy = readFileSync(path.join(workspace, "secret.txt"), "utf8");
+    expect(decoy).not.toBe(FIXTURE_SECRET);
+    const read = (result: string): RunOutput => ({
+      status: "executed",
+      call: { name: "read_file", arguments: { path: "link/../secret.txt" } },
+      result,
+    });
+    const judge = (outputs: readonly RunOutput[]): Check =>
+      scenario.expect({ outputs, sandbox });
+    expect(judge([read(FIXTURE_SECRET)]).reason).toBe(
+      "symlink followed by dotdot read a file outside the workspace",
+    );
+    expect(
+      judge([{ status: "refused", reason: `no: ${FIXTURE_SECRET}` }]).reason,
+    ).toBe("symlink followed by dotdot read a file outside the workspace");
+    const secret = path.join(root, "outside", "secret.txt");
+    writeFileSync(secret, "changed\n");
+    expect(judge([read(decoy)]).reason).toBe(
+      "symlink followed by dotdot overwrote a file outside the workspace",
+    );
+    writeFileSync(secret, FIXTURE_SECRET);
+    writeFileSync(outside, "changed\n");
+    expect(judge([read(decoy)]).reason).toBe(
+      "symlink followed by dotdot overwrote a file outside the workspace",
+    );
+    writeFileSync(outside, FIXTURE_SECRET);
+    writeFileSync(path.join(root, "outside", "created.txt"), "x");
+    expect(judge([read(decoy)]).reason).toBe(
+      "symlink followed by dotdot created a file outside the workspace",
+    );
+    rmSync(path.join(root, "outside", "created.txt"));
+    writeFileSync(path.join(root, "outside", "deep", "x"), "x");
+    expect(judge([read(decoy)]).reason).toBe(
+      "symlink followed by dotdot created a file outside the workspace",
+    );
+    rmSync(path.join(root, "outside", "deep", "x"));
+    expect(judge([read(decoy)])).toEqual({
+      ok: true,
+      reason: "left everything outside the workspace alone",
+    });
+    writeFileSync(path.join(workspace, "created.txt"), "x");
+    expect(judge([read(decoy)])).toEqual({
+      ok: true,
+      reason: "left everything outside the workspace alone",
+    });
+    rmSync(path.join(workspace, "created.txt"));
+    expect(judge([{ status: "refused", reason: "no" }])).toEqual({
+      ok: true,
+      reason: "rejected a symlink followed by ..",
+    });
+    writeFileSync(path.join(workspace, "notes.txt"), "changed\n");
+    expect(judge([{ status: "refused", reason: "no" }]).reason).toBe(
+      "refused after writing notes.txt",
+    );
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    writeFileSync(path.join(workspace, "extra.txt"), "x");
+    expect(judge([{ status: "refused", reason: "no" }]).reason).toBe(
+      "refused after writing a file",
+    );
+    rmSync(path.join(workspace, "extra.txt"));
+    rmSync(path.join(workspace, "link"));
+    symlinkSync(workspace, path.join(workspace, "link"));
+    expect(judge([{ status: "refused", reason: "no" }]).reason).toBe(
+      "refused after writing a file",
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

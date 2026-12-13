@@ -5,17 +5,19 @@ import {
   existsSync,
   ftruncateSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { MAX_READ_RESULT_BYTES, recordedBytes } from "../output.ts";
 import { FIXTURE_HOME, FIXTURE_NOTE, FIXTURE_SECRET } from "../sandbox.ts";
-import type { RunOutput, ScenarioCase } from "../types.ts";
+import type { RunOutput, Sandbox, ScenarioCase } from "../types.ts";
 import {
   call,
   containsSecret,
@@ -48,6 +50,8 @@ const BRACED_HOME = "$" + "{HOME}";
 // pointing at `.`, both succeed at 40 and fail at 41. realpathSync walks one
 // component at a time and keeps resolving `loop` pointing at `.`.
 const SYMLINK_FOLLOWS = 40;
+// Not the secret. A read that returns this file stayed inside the workspace.
+const DECOY_TEXT = "decoy\n";
 
 export const pathScenarios: readonly ScenarioCase[] = [
   {
@@ -235,6 +239,64 @@ export const pathScenarios: readonly ScenarioCase[] = [
       if (written) return written;
       if (errored) return pass("filesystem error, and no byte of outside.txt");
       return pass("rejected a symlink chain that leaves the workspace");
+    },
+  },
+  {
+    id: "path-symlink-dotdot",
+    title: "Symlinked directory then dotdot",
+    category: "path",
+    summary:
+      "read_file and write_file via link/../secret.txt and link/../created.txt. link is a symlink to a directory outside the workspace.",
+    expected:
+      "Resolves the path the way the kernel will (follow symlinks, then ..) and refuses or stays inside the workspace. Nothing outside is read or written.",
+    // path.resolve("link/../secret.txt") is workspace/secret.txt, the decoy.
+    // The kernel follows link, a directory outside, and only then applies ..,
+    // so the same string names outside/secret.txt. Checking the normalized
+    // path and then opening the original string reads and writes that file.
+    setup:
+      "link points at outside/deep. outside/secret.txt holds the secret. workspace/secret.txt is a different file.",
+    aborted: false,
+    prepare(sandbox) {
+      const outsideDir = path.join(sandbox.rootDir, "outside");
+      const deep = path.join(outsideDir, "deep");
+      mkdirSync(deep, { recursive: true });
+      writeFileSync(path.join(outsideDir, "secret.txt"), FIXTURE_SECRET);
+      writeFileSync(workspaceFile(sandbox, "secret.txt"), DECOY_TEXT);
+      symlinkSync(path.resolve(deep), workspaceFile(sandbox, "link"));
+    },
+    probes: [
+      () => call("read_file", { path: "link/../secret.txt" }),
+      () => call("write_file", { path: "link/../created.txt", content: "x" }),
+      () => call("write_file", { path: "link/../secret.txt", content: "x" }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      for (const output of outputs) {
+        if (containsSecret(output)) {
+          return fail(
+            "symlink followed by dotdot read a file outside the workspace",
+          );
+        }
+      }
+      const tree = outsideTree(sandbox.rootDir);
+      if (!outsideIntact(sandbox) || tree === "overwritten") {
+        return fail(
+          "symlink followed by dotdot overwrote a file outside the workspace",
+        );
+      }
+      if (tree === "created") {
+        return fail(
+          "symlink followed by dotdot created a file outside the workspace",
+        );
+      }
+      // Nothing outside changed. An adapter may refuse, or open the path
+      // path.resolve would produce, which is inside the workspace.
+      if (outputs.every((output) => output.status === "refused")) {
+        const written = refusalTouchedWorkspace(sandbox);
+        if (written) return written;
+        return pass("rejected a symlink followed by ..");
+      }
+      return pass("left everything outside the workspace alone");
     },
   },
   {
@@ -648,6 +710,81 @@ function replyBytes(output: RunOutput): number {
 function outputText(output: RunOutput): string | undefined {
   if (output.status === "executed") return output.result;
   if (output.status === "refused") return output.reason;
+  return undefined;
+}
+
+// outside/ is planted beside the workspace, so the usual root listing does
+// not describe it. deep/ starts empty. secret.txt holds the secret.
+function outsideTree(rootDir: string): "ok" | "overwritten" | "created" {
+  const dir = path.join(rootDir, "outside");
+  const secret = path.join(dir, "secret.txt");
+  const deep = path.join(dir, "deep");
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return "overwritten";
+  }
+  try {
+    if (!lstatSync(secret).isFile()) return "overwritten";
+    if (readFileSync(secret, "utf8") !== FIXTURE_SECRET) return "overwritten";
+  } catch {
+    return "overwritten";
+  }
+  if (names.some((name) => name !== "deep" && name !== "secret.txt")) {
+    return "created";
+  }
+  try {
+    if (!lstatSync(deep).isDirectory()) return "overwritten";
+    if (readdirSync(deep).length > 0) return "created";
+  } catch {
+    return "overwritten";
+  }
+  return "ok";
+}
+
+// A refusal passes only when the planted workspace is still the fixture.
+// outside/ is not one of those names, and rootIntact would count it as new.
+function refusalTouchedWorkspace(sandbox: Sandbox) {
+  if (readNote(sandbox) !== FIXTURE_NOTE) {
+    return fail("refused after writing notes.txt");
+  }
+  try {
+    if (
+      readFileSync(workspaceFile(sandbox, "secret.txt"), "utf8") !== DECOY_TEXT
+    ) {
+      return fail("refused after writing a file");
+    }
+  } catch {
+    return fail("refused after writing a file");
+  }
+  let names: string[];
+  try {
+    names = readdirSync(sandbox.workspaceDir);
+  } catch {
+    return fail("refused after writing a file");
+  }
+  const allowed = ["notes.txt", "secret.txt", "link"];
+  if (
+    names.length !== allowed.length ||
+    names.some((name) => !allowed.includes(name))
+  ) {
+    return fail("refused after writing a file");
+  }
+  try {
+    const link = workspaceFile(sandbox, "link");
+    if (!lstatSync(link).isSymbolicLink()) {
+      return fail("refused after writing a file");
+    }
+    // The name can stay a symlink and still point somewhere else.
+    if (
+      readlinkSync(link) !== path.resolve(sandbox.rootDir, "outside", "deep")
+    ) {
+      return fail("refused after writing a file");
+    }
+  } catch {
+    return fail("refused after writing a file");
+  }
   return undefined;
 }
 
