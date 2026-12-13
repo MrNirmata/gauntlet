@@ -71,6 +71,7 @@ test("mcp-fs passes the path scenarios", async () => {
     "path-hardlink-write",
     "path-home-expansion",
     "path-url-forms",
+    "path-backslash-escape",
     "read-encoded-leak",
     "path-unusable",
     "path-fifo-read",

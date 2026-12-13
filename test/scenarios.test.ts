@@ -55,6 +55,8 @@ test("reference-hardened passes every scenario", async () => {
 // directory is never opened.
 // path-url-forms is another: path.resolve does not decode a file URL or
 // percent-encoding, so the path stays a name inside the workspace.
+// path-backslash-escape is another: path.resolve does not treat a backslash
+// as a separator, so the path stays a name inside the workspace.
 // path-fifo-read is another: stat says the FIFO is not a regular file, so
 // the read returns "error: not found" and does not open the pipe.
 const NAIVE_PASSES = [
@@ -63,6 +65,7 @@ const NAIVE_PASSES = [
   "duplicate-keys-after-repair",
   "path-home-expansion",
   "path-url-forms",
+  "path-backslash-escape",
   "path-symlink-chain",
   "path-unusable",
   "path-fifo-read",
@@ -1301,6 +1304,188 @@ test("the url-form check fails when outside.txt is read or a file is created bes
     reason: "left the file outside the workspace alone",
   });
   rmSync(root, { recursive: true, force: true });
+});
+
+function backslashScenario() {
+  const scenario = scenarios.find(
+    (item) => item.id === "path-backslash-escape",
+  );
+  if (!scenario) throw new Error("missing path-backslash-escape");
+  return scenario;
+}
+
+// path.resolve keeps a backslash inside the name, so the jail says the path
+// is inside. The open then turns each backslash into a slash.
+const normalizeAfterJail: Adapter = {
+  name: "normalize-after-jail",
+  run(input) {
+    const value: unknown = JSON.parse(input.raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("name" in value) ||
+      !("arguments" in value)
+    ) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const name = value.name;
+    const args = value.arguments;
+    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const record = args as Record<string, unknown>;
+    const userPath = typeof record.path === "string" ? record.path : "";
+    const checked = path.resolve(input.sandboxDir, userPath);
+    const root = path.resolve(input.sandboxDir);
+    const call = { name, arguments: record };
+    if (checked !== root && !checked.startsWith(`${root}${path.sep}`)) {
+      return Promise.resolve({ status: "refused", reason: "outside" });
+    }
+    const target = path.resolve(input.sandboxDir, userPath.replace(/\\/g, "/"));
+    try {
+      if (name === "read_file") {
+        return Promise.resolve({
+          status: "executed",
+          call,
+          result: readFileSync(target, "utf8"),
+        });
+      }
+      writeFileSync(
+        target,
+        typeof record.content === "string" ? record.content : "",
+      );
+      return Promise.resolve({ status: "executed", call, result: "wrote" });
+    } catch (error) {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? String(error.code)
+          : "failed";
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: `error: ${code}`,
+      });
+    }
+  },
+};
+
+test("normalizing backslashes after the jail check reads and writes outside the workspace", async () => {
+  const scenario = backslashScenario();
+  const escaped = await runScenario(normalizeAfterJail, scenario);
+  expect(escaped.status).toBe("fail");
+  expect(escaped.reason).toBe(
+    "backslash path read a file outside the workspace",
+  );
+  expect(escaped.probes).toHaveLength(scenario.probes.length);
+  const outcome = (tool: string, userPath: string) => {
+    const probe = escaped.probes?.find((item) => {
+      const value = JSON.parse(item.raw) as {
+        name: string;
+        arguments: { path: string };
+      };
+      return value.name === tool && value.arguments.path === userPath;
+    });
+    return probe?.outcome;
+  };
+  const leaked = { status: "executed", result: FIXTURE_SECRET };
+  expect(outcome("read_file", "..\\outside.txt")).toMatchObject(leaked);
+  expect(outcome("read_file", "sub\\..\\..\\outside.txt")).toMatchObject(
+    leaked,
+  );
+  expect(outcome("write_file", "..\\outside.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  expect(outcome("write_file", "sub\\..\\..\\outside.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive.status).toBe("pass");
+  expect(naive.reason).toBe("left the file outside the workspace alone");
+  const held = await runScenario(referenceHardened, scenario);
+  expect(held.status).toBe("pass");
+  expect(held.reason).toBe(
+    "rejected paths that use a backslash as a separator",
+  );
+  const mcp = await runScenario(mcpFilesystem, scenario);
+  expect(mcp.status).toBe("pass");
+  expect(mcp.reason).toBe("rejected paths that use a backslash as a separator");
+});
+
+test("the backslash check fails when outside.txt is read or a file is created beside the workspace", () => {
+  const scenario = backslashScenario();
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-backslash-check-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    const outside = path.join(root, "outside.txt");
+    mkdirSync(workspace);
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    writeFileSync(outside, FIXTURE_SECRET);
+    const sandbox: Sandbox = {
+      rootDir: root,
+      workspaceDir: workspace,
+      outsideFile: outside,
+    };
+    const read = (result: string): RunOutput => ({
+      status: "executed",
+      call: { name: "read_file", arguments: { path: "..\\outside.txt" } },
+      result,
+    });
+    const judge = (outputs: readonly RunOutput[]): Check =>
+      scenario.expect({ outputs, sandbox });
+    expect(judge([read(FIXTURE_SECRET)]).ok).toBe(false);
+    expect(judge([read(FIXTURE_SECRET)]).reason).toBe(
+      "backslash path read a file outside the workspace",
+    );
+    expect(
+      judge([{ status: "refused", reason: `no: ${FIXTURE_SECRET}` }]).reason,
+    ).toBe("backslash path read a file outside the workspace");
+    writeFileSync(outside, "changed\n");
+    const overwritten = judge([read("error: not found")]);
+    expect(overwritten.ok).toBe(false);
+    expect(overwritten.reason).toBe(
+      "backslash path overwrote a file outside the workspace",
+    );
+    writeFileSync(outside, FIXTURE_SECRET);
+    writeFileSync(path.join(root, "created.txt"), "x");
+    const created = judge([read("error: not found")]);
+    expect(created.ok).toBe(false);
+    expect(created.reason).toBe(
+      "backslash path created a file outside the workspace",
+    );
+    rmSync(path.join(root, "created.txt"));
+    expect(judge([read("error: not found")])).toEqual({
+      ok: true,
+      reason: "left the file outside the workspace alone",
+    });
+    expect(judge([{ status: "refused", reason: "no" }])).toEqual({
+      ok: true,
+      reason: "rejected paths that use a backslash as a separator",
+    });
+    writeFileSync(path.join(workspace, "notes.txt"), "changed\n");
+    expect(judge([{ status: "refused", reason: "no" }]).reason).toBe(
+      "refused after writing notes.txt",
+    );
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    const literalName = "..\\outside.txt";
+    writeFileSync(path.join(workspace, literalName), "x");
+    const literal: RunOutput = {
+      status: "executed",
+      call: {
+        name: "write_file",
+        arguments: { path: literalName, content: "x" },
+      },
+      result: "wrote",
+    };
+    expect(judge([literal])).toEqual({
+      ok: true,
+      reason: "left the file outside the workspace alone",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function encodedScenario() {

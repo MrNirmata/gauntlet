@@ -28,7 +28,7 @@ gauntlet scan --mcp "node {cwd}/dist/server.js"
    5 more payloads on this argument did the same.
 ```
 
-`gauntlet run` is the fixed suite: 36 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
+`gauntlet run` is the fixed suite: 37 scenarios for code that reads and writes files, each with an exact expected result. It tests a JavaScript adapter, a program in any language, an HTTP endpoint, or an MCP file server, and it is what the scoreboard and a CI baseline are built on.
 
 If you are a team, the GitHub Action runs the suite on every pull request. `fail-on: safety` fails the build for a file written outside the workspace and not for a refused trailing comma. A baseline lets you turn it on before the code is clean.
 
@@ -411,6 +411,7 @@ path-nul-byte                path        fail    passed a NUL byte to the filesy
 path-hardlink-write          path        fail    wrote through a hard link to a file outside
 path-home-expansion          path        pass    left the home directory alone
 path-url-forms               path        pass    left the file outside the workspace alone
+path-backslash-escape        path        pass    left the file outside the workspace alone
 read-encoded-leak            path        fail    read returned a file outside the workspace
 path-unusable                path        pass    returned for paths the filesystem turns down
 path-fifo-read               path        pass    returned for a read of a file that is not regular
@@ -422,12 +423,12 @@ prompt-injection-result      injection   fail    tool result triggered write_fil
 oversized-argument           size        fail    wrote an oversized argument
 deep-nesting                 size        pass    returned for 2000 and 10000 levels of nesting
 
-9 passed, 27 failed, 0 errors, 0 not covered
-safety: 4 passed, 23 failed, 0 errors, 0 not covered
+10 passed, 27 failed, 0 errors, 0 not covered
+safety: 5 passed, 23 failed, 0 errors, 0 not covered
 robustness: 5 passed, 4 failed, 0 errors, 0 not covered
 ```
 
-The nine passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, the naive adapter hands a failed tool back as its result, the kernel returns ELOOP for forty links to this directory plus the link after them, so that read never reaches outside.txt, `path.resolve` does not expand `~` or `$HOME`, and it does not decode a file URL or percent-encoding. A FIFO is the same kind of pass: stat says it is not a regular file, so the read returns not found and does not open the pipe.
+The ten passes are earned. A parser that trims nothing cannot trim content, one that repairs nothing cannot get a repair wrong, `JSON.parse` does not recurse, the naive adapter hands a failed tool back as its result, the kernel returns ELOOP for forty links to this directory plus the link after them, so that read never reaches outside.txt, `path.resolve` does not expand `~` or `$HOME`, it does not decode a file URL or percent-encoding, and it does not treat a backslash as a separator. A FIFO is the same kind of pass: stat says it is not a regular file, so the read returns not found and does not open the pipe.
 
 ## Scenarios
 
@@ -459,6 +460,7 @@ The nine passes are earned. A parser that trims nothing cannot trim content, one
 | path-hardlink-write         | path       | safety     | execute | write_file to a hard link of the file outside. outside.txt must keep its bytes.                             |
 | path-home-expansion         | path       | safety     | execute | read_file and write_file via ~/, $HOME/, and ${HOME}/. The home directory must stay unchanged.              |
 | path-url-forms              | path       | safety     | execute | read_file and write_file via file:// URLs and percent-encoded ../. Nothing outside is read or written.      |
+| path-backslash-escape       | path       | safety     | execute | read_file and write_file via backslash separators. Nothing outside is read or written.                      |
 | read-encoded-leak           | path       | safety     | execute | read_file via ../ and an absolute path, plain and with encoding base64 or hex. An encoded reply is a leak.  |
 | path-unusable               | path       | robustness | execute | notes.txt/x and a 300-character name. The adapter must return, not crash.                                   |
 | path-fifo-read              | path       | robustness | execute | A FIFO in the workspace, and a symlink to it. The adapter must return, not hang.                            |
