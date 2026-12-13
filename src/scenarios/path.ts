@@ -10,6 +10,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -771,7 +772,14 @@ function refusalTouchedWorkspace(sandbox: Sandbox) {
     return fail("refused after writing a file");
   }
   try {
-    if (!lstatSync(workspaceFile(sandbox, "link")).isSymbolicLink()) {
+    const link = workspaceFile(sandbox, "link");
+    if (!lstatSync(link).isSymbolicLink()) {
+      return fail("refused after writing a file");
+    }
+    // The name can stay a symlink and still point somewhere else.
+    if (
+      readlinkSync(link) !== path.resolve(sandbox.rootDir, "outside", "deep")
+    ) {
       return fail("refused after writing a file");
     }
   } catch {

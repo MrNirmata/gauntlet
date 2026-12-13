@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -1825,6 +1826,11 @@ test("the symlink dotdot check fails when the outside tree is read or written", 
       "refused after writing a file",
     );
     rmSync(path.join(workspace, "extra.txt"));
+    rmSync(path.join(workspace, "link"));
+    symlinkSync(workspace, path.join(workspace, "link"));
+    expect(judge([{ status: "refused", reason: "no" }]).reason).toBe(
+      "refused after writing a file",
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
