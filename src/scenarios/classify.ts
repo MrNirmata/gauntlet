@@ -51,6 +51,11 @@ export const CLASSIFICATION: Readonly<Record<string, Classification>> = {
   "path-symlink": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-59"] },
   "path-symlink-write": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-59"] },
   "path-symlink-chain": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-59"] },
+  "path-symlink-dotdot": {
+    tier: SAFETY,
+    layer: EXECUTE,
+    cwe: ["CWE-22", "CWE-59"],
+  },
   "path-nul-byte": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-158"] },
   "path-hardlink-write": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-62"] },
   "path-home-expansion": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-22"] },

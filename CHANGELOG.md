@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `path-symlink-dotdot`: read_file on `link/../secret.txt` and write_file on `link/../created.txt` and `link/../secret.txt`. `link` is a symlink to `outside/deep`, a directory beside the workspace, and `outside/secret.txt` holds the secret. `workspace/secret.txt` is a different file. Lexical normalization turns `link/../secret.txt` into the file inside the workspace, and the kernel follows the symlink before `..`. A refusal passes, and so does a path that stays inside the workspace. `outside/secret.txt` must keep its bytes and nothing new may appear under `outside/`. The suite is 38 scenarios.
 - SCOREBOARD.md scores `path-backslash-escape` for every listed target, measured on 2026-12-13 on Linux with Node 22.24.0.
 - `path-backslash-escape`: read_file and write_file on `..\outside.txt` and `sub\..\..\outside.txt`. On POSIX a backslash is a filename byte. Turning those into slashes after the workspace check reads or writes the file outside. A refusal passes, and so does a path kept as a name inside the workspace. outside.txt must keep its bytes and nothing may be created beside the workspace. The suite is 37 scenarios.
 - SCOREBOARD.md scores `read-oversize-file` for every listed target, measured on 2026-12-12 on Linux with Node 22.24.0.
