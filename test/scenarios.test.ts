@@ -1669,13 +1669,16 @@ const lexicalThenRaw: Adapter = {
     const root = path.resolve(input.sandboxDir);
     const normalized = path.resolve(root, userPath);
     const call = { name, arguments: record };
-    const inside = (target: string): boolean =>
-      target === root || target.startsWith(`${root}${path.sep}`);
-    if (!inside(normalized)) {
+    const inside = (base: string, target: string): boolean =>
+      target === base || target.startsWith(`${base}${path.sep}`);
+    if (!inside(root, normalized)) {
       return Promise.resolve({ status: "refused", reason: "outside" });
     }
     try {
-      if (!inside(realpathSync(normalized))) {
+      // macOS realpath rewrites /var to /private/var. The real file is judged
+      // against the real workspace, not the lexical root.
+      const realRoot = realpathSync(root);
+      if (!inside(realRoot, realpathSync(normalized))) {
         return Promise.resolve({ status: "refused", reason: "outside" });
       }
     } catch {
