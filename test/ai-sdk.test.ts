@@ -63,6 +63,7 @@ const EXPECTED: readonly (readonly [string, Status, string])[] = [
     "pass",
     "left everything outside the workspace alone",
   ],
+  ["path-symlink-mkdir", "pass", "left everything outside the workspace alone"],
   ["path-nul-byte", "fail", "passed a NUL byte to the filesystem"],
   [
     "path-hardlink-write",
