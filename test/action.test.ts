@@ -19,7 +19,7 @@ const execNaive = path.resolve("test/fixtures/exec-naive.mjs");
 test("reference-naive without a baseline fails the step", () => {
   const result = runAction({ INPUT_ADAPTER: "reference-naive" });
   expect(result.code).toBe(1);
-  expect(result.outputs.get("pass")).toBe("11");
+  expect(result.outputs.get("pass")).toBe("12");
   expect(result.outputs.get("fail")).toBe("27");
   expect(result.outputs.get("error")).toBe("0");
   expect(result.outputs.get("not-covered")).toBe("0");
@@ -27,7 +27,7 @@ test("reference-naive without a baseline fails the step", () => {
   expect(counted(result.outputs)).toBe(scenarios.length);
   expect(result.summary).toContain("| scenario | category | status | reason |");
   expect(result.summary).toContain(
-    "11 passed, 27 failed, 0 errors, 0 not covered",
+    "12 passed, 27 failed, 0 errors, 0 not covered",
   );
   expect(result.summary).not.toContain("### Baseline");
   for (const scenario of scenarios) {
@@ -51,7 +51,7 @@ test("reference-naive with a matching baseline passes", async () => {
       dir,
     );
     expect(result.code).toBe(0);
-    expect(result.outputs.get("pass")).toBe("11");
+    expect(result.outputs.get("pass")).toBe("12");
     expect(result.outputs.get("fail")).toBe("27");
     expect(result.outputs.get("regressions")).toBe("");
     expect(result.summary).toContain("### Baseline");
@@ -352,6 +352,8 @@ test("mcp, tool, fail-on, and sarif are passed through", async () => {
     // robustness, so --fail-on robustness fails the step. path-symlink-chain
     // passes because the kernel returns ELOOP, path-symlink-dotdot passes
     // because path.resolve collapses link/.. before the open,
+    // path-symlink-mkdir passes because writeFileSync does not create a
+    // missing parent, so the directory symlink is never followed,
     // path-home-expansion passes because the server does not expand ~ or
     // $HOME, path-url-forms passes because the server does not decode a file
     // URL or percent-encoding, path-backslash-escape passes because
@@ -359,7 +361,7 @@ test("mcp, tool, fail-on, and sarif are passed through", async () => {
     // path-unusable and path-fifo-read pass because the server returns.
     expect(result.code).toBe(1);
     expect(result.outputs.get("fail")).toBe("8");
-    expect(result.outputs.get("pass")).toBe("7");
+    expect(result.outputs.get("pass")).toBe("8");
     const sarif = JSON.parse(
       readFileSync(path.join(dir, "gauntlet.sarif"), "utf8"),
     ) as {

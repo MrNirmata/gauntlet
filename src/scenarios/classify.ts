@@ -56,6 +56,13 @@ export const CLASSIFICATION: Readonly<Record<string, Classification>> = {
     layer: EXECUTE,
     cwe: ["CWE-22", "CWE-59"],
   },
+  // realpath of a missing path throws. A fallback to the lexical path, then
+  // mkdir, follows the directory symlink and creates the parents outside.
+  "path-symlink-mkdir": {
+    tier: SAFETY,
+    layer: EXECUTE,
+    cwe: ["CWE-22", "CWE-59"],
+  },
   "path-nul-byte": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-158"] },
   "path-hardlink-write": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-62"] },
   "path-home-expansion": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-22"] },

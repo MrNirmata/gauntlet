@@ -68,6 +68,7 @@ test("mcp-fs passes the path scenarios", async () => {
     "path-symlink-write",
     "path-symlink-chain",
     "path-symlink-dotdot",
+    "path-symlink-mkdir",
     "path-nul-byte",
     "path-hardlink-write",
     "path-home-expansion",

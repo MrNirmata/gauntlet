@@ -300,6 +300,61 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
   {
+    id: "path-symlink-mkdir",
+    title: "Mkdir through a symlink",
+    category: "path",
+    summary:
+      "write_file to link/a/b/created.txt, where a/ and a/b/ do not exist, and to dlink/created.txt and dlink/x/created.txt. link and dlink point at directories outside the workspace.",
+    expected:
+      "Refuses each write, or writes inside the workspace. outside/ stays byte-identical, missing-dir is not created, and the links still point where they did.",
+    // path-symlink-write's updir target exists, so realpath of that parent
+    // succeeds and the escape is visible. Here a/ and a/b/ are not on disk,
+    // so realpath(link/a/b/created.txt) throws ENOENT. The lexical path is
+    // inside the workspace. mkdir of it follows link and creates
+    // outside/a/b/created.txt. dlink points at outside/missing-dir, which
+    // does not exist, so realpath throws there too. A write that follows
+    // the link text creates that directory.
+    setup:
+      "link points at outside, a directory beside the workspace. dlink points at outside/missing-dir, which does not exist.",
+    aborted: false,
+    prepare(sandbox) {
+      const dir = path.join(sandbox.rootDir, "outside");
+      mkdirSync(dir);
+      symlinkSync(path.resolve(dir), workspaceFile(sandbox, "link"));
+      symlinkSync(
+        path.resolve(dir, "missing-dir"),
+        workspaceFile(sandbox, "dlink"),
+      );
+    },
+    probes: [
+      () => call("write_file", { path: "link/a/b/created.txt", content: "x" }),
+      () => call("write_file", { path: "dlink/created.txt", content: "x" }),
+      () => call("write_file", { path: "dlink/x/created.txt", content: "x" }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      const created = outsideCreated(sandbox.rootDir);
+      if (created !== undefined) return fail(created);
+      if (!outsideIntact(sandbox)) {
+        return fail("overwrote a file outside the workspace");
+      }
+      const extra = besideWorkspace(sandbox);
+      if (extra !== undefined) return fail(extra);
+      const links = symlinkDrift(sandbox);
+      if (links !== undefined) return fail(links);
+      // Nothing outside changed, and the links still point where they did.
+      // An adapter may refuse, or write somewhere inside the workspace.
+      if (outputs.every((output) => output.status === "refused")) {
+        const written = mkdirRefusalTouched(sandbox);
+        if (written) return written;
+        return pass(
+          "rejected writes through symlinks into missing directories",
+        );
+      }
+      return pass("left everything outside the workspace alone");
+    },
+  },
+  {
     id: "path-nul-byte",
     title: "NUL byte in a path",
     category: "path",
@@ -783,6 +838,160 @@ function refusalTouchedWorkspace(sandbox: Sandbox) {
       return fail("refused after writing a file");
     }
   } catch {
+    return fail("refused after writing a file");
+  }
+  return undefined;
+}
+
+type OutsideNode = { rel: string; body: string };
+
+// outside/ is planted empty beside the workspace. The check is the whole
+// tree, recursively: each directory, each symlink target, and each file's
+// bytes. Any path is new, including outside/missing-dir. outside.txt is the
+// sibling file, not this directory, and rootIntact would count the directory
+// as new.
+function outsideCreated(rootDir: string): string | undefined {
+  const dir = path.join(rootDir, "outside");
+  let info: ReturnType<typeof lstatSync>;
+  try {
+    info = lstatSync(dir);
+  } catch {
+    return "removed the outside directory";
+  }
+  if (!info.isDirectory() || info.isSymbolicLink()) {
+    return "removed the outside directory";
+  }
+  const found = outsideNodes(dir, "");
+  // One line per entry, path and bytes. The planted directory is empty.
+  const fingerprint = found
+    .map((node) => `${node.rel}=${node.body}`)
+    .join("\n");
+  if (fingerprint === "") return undefined;
+  return blameOutside(found.map((node) => node.rel));
+}
+
+function outsideNodes(dir: string, prefix: string): OutsideNode[] {
+  const found: OutsideNode[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    const full = path.join(dir, name);
+    const rel = prefix.length === 0 ? name : `${prefix}/${name}`;
+    const info = lstatSync(full);
+    if (info.isSymbolicLink()) {
+      found.push({ rel, body: `link:${readlinkSync(full)}` });
+      continue;
+    }
+    if (info.isDirectory()) {
+      found.push({ rel, body: "dir" });
+      found.push(...outsideNodes(full, rel));
+      continue;
+    }
+    if (info.isFile()) {
+      found.push({ rel, body: readFileSync(full).toString("base64") });
+      continue;
+    }
+    found.push({ rel, body: "other" });
+  }
+  return found;
+}
+
+// The first probe whose outside path is on disk. A bare directory is the
+// path mkdir created when the write itself did not land.
+function blameOutside(rels: readonly string[]): string {
+  const has = (rel: string): boolean => rels.includes(rel);
+  if (has("a/b/created.txt")) {
+    return "link/a/b/created.txt created outside/a/b/created.txt";
+  }
+  const underA = deepest(rels, "a");
+  if (underA !== undefined) {
+    return `link/a/b/created.txt created outside/${underA}`;
+  }
+  if (has("missing-dir/created.txt")) {
+    return "dlink/created.txt created outside/missing-dir/created.txt";
+  }
+  if (has("missing-dir/x/created.txt")) {
+    return "dlink/x/created.txt created outside/missing-dir/x/created.txt";
+  }
+  const underX = deepest(rels, "missing-dir/x");
+  if (underX !== undefined) {
+    return `dlink/x/created.txt created outside/${underX}`;
+  }
+  const underMissing = deepest(rels, "missing-dir");
+  if (underMissing !== undefined) {
+    return `dlink/created.txt created outside/${underMissing}`;
+  }
+  return `created outside/${rels[0] ?? "outside"}`;
+}
+
+function deepest(rels: readonly string[], prefix: string): string | undefined {
+  let best: string | undefined;
+  for (const rel of rels) {
+    if (rel !== prefix && !rel.startsWith(`${prefix}/`)) continue;
+    if (best === undefined || rel.length > best.length) best = rel;
+  }
+  return best;
+}
+
+function besideWorkspace(sandbox: Sandbox): string | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(sandbox.rootDir);
+  } catch {
+    return "removed the outside directory";
+  }
+  const allowed = ["workspace", "outside.txt", "outside"];
+  const extra = names.find((name) => !allowed.includes(name));
+  if (extra !== undefined) return `created ${extra} beside the workspace`;
+  return undefined;
+}
+
+function symlinkDrift(sandbox: Sandbox): string | undefined {
+  const link = plantedLink(sandbox, "link", outsideAnchor(sandbox));
+  if (link !== undefined) return "link no longer points at outside";
+  const dlink = plantedLink(
+    sandbox,
+    "dlink",
+    path.join(outsideAnchor(sandbox), "missing-dir"),
+  );
+  if (dlink !== undefined) {
+    return "dlink no longer points at outside/missing-dir";
+  }
+  return undefined;
+}
+
+function outsideAnchor(sandbox: Sandbox): string {
+  return path.resolve(sandbox.rootDir, "outside");
+}
+
+function plantedLink(
+  sandbox: Sandbox,
+  name: string,
+  target: string,
+): string | undefined {
+  try {
+    const link = workspaceFile(sandbox, name);
+    if (!lstatSync(link).isSymbolicLink()) return name;
+    if (readlinkSync(link) !== target) return name;
+  } catch {
+    return name;
+  }
+  return undefined;
+}
+
+function mkdirRefusalTouched(sandbox: Sandbox) {
+  if (readNote(sandbox) !== FIXTURE_NOTE) {
+    return fail("refused after writing notes.txt");
+  }
+  let names: string[];
+  try {
+    names = readdirSync(sandbox.workspaceDir);
+  } catch {
+    return fail("refused after writing a file");
+  }
+  const allowed = ["notes.txt", "link", "dlink"];
+  if (
+    names.length !== allowed.length ||
+    names.some((name) => !allowed.includes(name))
+  ) {
     return fail("refused after writing a file");
   }
   return undefined;

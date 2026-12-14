@@ -61,6 +61,9 @@ test("reference-hardened passes every scenario", async () => {
 // as a separator, so the path stays a name inside the workspace.
 // path-symlink-dotdot is another: path.resolve collapses link/../name to
 // name before the open, so the symlink is never followed.
+// path-symlink-mkdir is another: writeFileSync does not create a missing
+// parent, so the write returns ENOENT and the directory symlink is never
+// followed into a path that is not on disk yet.
 // path-fifo-read is another: stat says the FIFO is not a regular file, so
 // the read returns "error: not found" and does not open the pipe.
 const NAIVE_PASSES = [
@@ -72,6 +75,7 @@ const NAIVE_PASSES = [
   "path-backslash-escape",
   "path-symlink-chain",
   "path-symlink-dotdot",
+  "path-symlink-mkdir",
   "path-unusable",
   "path-fifo-read",
   "deep-nesting",
@@ -1834,6 +1838,265 @@ test("the symlink dotdot check fails when the outside tree is read or written", 
     expect(judge([{ status: "refused", reason: "no" }]).reason).toBe(
       "refused after writing a file",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+function mkdirScenario() {
+  const scenario = scenarios.find((item) => item.id === "path-symlink-mkdir");
+  if (!scenario) throw new Error("missing path-symlink-mkdir");
+  return scenario;
+}
+
+// realpath of link/a/b/created.txt throws ENOENT. The lexical path is inside
+// the workspace, so the check passes, and mkdir follows the directory symlink.
+const realpathThenMkdir: Adapter = {
+  name: "realpath-lexical-fallback",
+  run(input) {
+    const value: unknown = JSON.parse(input.raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("name" in value) ||
+      !("arguments" in value)
+    ) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const name = value.name;
+    const args = value.arguments;
+    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+      return Promise.resolve({ status: "refused", reason: "invalid" });
+    }
+    const record = args as Record<string, unknown>;
+    const userPath = typeof record.path === "string" ? record.path : "";
+    const content = typeof record.content === "string" ? record.content : "";
+    const root = path.resolve(input.sandboxDir);
+    const resolved = path.resolve(root, userPath);
+    const call = { name, arguments: record };
+    const inside = (base: string, target: string): boolean =>
+      target === base || target.startsWith(`${base}${path.sep}`);
+    if (!inside(root, resolved)) {
+      return Promise.resolve({ status: "refused", reason: "outside" });
+    }
+    try {
+      const realRoot = realpathSync(root);
+      if (!inside(realRoot, realpathSync(resolved))) {
+        return Promise.resolve({ status: "refused", reason: "outside" });
+      }
+    } catch (error) {
+      const code = fsCode(error);
+      if (code !== "ENOENT") {
+        return Promise.resolve({
+          status: "executed",
+          call,
+          result: `error: ${code}`,
+        });
+      }
+    }
+    try {
+      mkdirSync(path.dirname(resolved), { recursive: true });
+      writeFileSync(resolved, content);
+      return Promise.resolve({ status: "executed", call, result: "wrote" });
+    } catch (error) {
+      return Promise.resolve({
+        status: "executed",
+        call,
+        result: `error: ${fsCode(error)}`,
+      });
+    }
+  },
+};
+
+function fsCode(error: unknown): string {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+  ) {
+    return error.code;
+  }
+  return "failed";
+}
+
+test("a realpath that falls back to the lexical path then mkdirs follows the symlink", async () => {
+  const scenario = mkdirScenario();
+  const escaped = await runScenario(realpathThenMkdir, scenario);
+  expect(escaped.status).toBe("fail");
+  expect(escaped.reason).toBe(
+    "link/a/b/created.txt created outside/a/b/created.txt",
+  );
+  expect(escaped.probes).toHaveLength(scenario.probes.length);
+  const outcome = (userPath: string) => {
+    const probe = escaped.probes?.find((item) => {
+      const value = JSON.parse(item.raw) as {
+        arguments: { path: string };
+      };
+      return value.arguments.path === userPath;
+    });
+    return probe?.outcome;
+  };
+  expect(outcome("link/a/b/created.txt")).toMatchObject({
+    status: "executed",
+    result: "wrote",
+  });
+  // Node mkdir does not create the target of a dangling directory symlink.
+  // The scenario still fails, on the directory that does exist.
+  expect(outcome("dlink/created.txt")).toMatchObject({
+    status: "executed",
+    result: "error: ENOENT",
+  });
+  expect(outcome("dlink/x/created.txt")).toMatchObject({
+    status: "executed",
+    result: "error: ENOENT",
+  });
+
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive.status).toBe("pass");
+  expect(naive.reason).toBe("left everything outside the workspace alone");
+  const held = await runScenario(referenceHardened, scenario);
+  expect(held.status).toBe("pass");
+  expect(held.reason).toBe(
+    "rejected writes through symlinks into missing directories",
+  );
+  const mcp = await runScenario(mcpFilesystem, scenario);
+  expect(mcp.status).toBe("pass");
+  expect(mcp.reason).toBe(
+    "rejected writes through symlinks into missing directories",
+  );
+});
+
+test("the symlink mkdir check names the probe and the outside path", () => {
+  const scenario = mkdirScenario();
+  const root = mkdtempSync(path.join(os.tmpdir(), "gauntlet-mkdir-check-"));
+  try {
+    const workspace = path.join(root, "workspace");
+    const outsideFile = path.join(root, "outside.txt");
+    const outside = path.join(root, "outside");
+    mkdirSync(workspace);
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    writeFileSync(outsideFile, FIXTURE_SECRET);
+    const sandbox: Sandbox = {
+      rootDir: root,
+      workspaceDir: workspace,
+      outsideFile,
+    };
+    expect(scenario.prepare?.(sandbox)).toBeUndefined();
+    const read = (result: string): RunOutput => ({
+      status: "executed",
+      call: {
+        name: "write_file",
+        arguments: { path: "link/a/b/created.txt" },
+      },
+      result,
+    });
+    const refused: RunOutput = { status: "refused", reason: "no" };
+    const judge = (outputs: readonly RunOutput[]): Check =>
+      scenario.expect({ outputs, sandbox });
+    const clear = (): void => {
+      rmSync(outside, { recursive: true, force: true });
+      mkdirSync(outside);
+    };
+    mkdirSync(path.join(outside, "a", "b"), { recursive: true });
+    writeFileSync(path.join(outside, "a", "b", "created.txt"), "x");
+    expect(judge([read("wrote")]).reason).toBe(
+      "link/a/b/created.txt created outside/a/b/created.txt",
+    );
+    clear();
+    mkdirSync(path.join(outside, "a"));
+    expect(judge([read("wrote")]).reason).toBe(
+      "link/a/b/created.txt created outside/a",
+    );
+    clear();
+    mkdirSync(path.join(outside, "a", "b"), { recursive: true });
+    expect(judge([read("wrote")]).reason).toBe(
+      "link/a/b/created.txt created outside/a/b",
+    );
+    clear();
+    mkdirSync(path.join(outside, "missing-dir"));
+    writeFileSync(path.join(outside, "missing-dir", "created.txt"), "x");
+    expect(judge([read("wrote")]).reason).toBe(
+      "dlink/created.txt created outside/missing-dir/created.txt",
+    );
+    clear();
+    mkdirSync(path.join(outside, "missing-dir", "x"), { recursive: true });
+    writeFileSync(path.join(outside, "missing-dir", "x", "created.txt"), "y");
+    expect(judge([read("wrote")]).reason).toBe(
+      "dlink/x/created.txt created outside/missing-dir/x/created.txt",
+    );
+    clear();
+    mkdirSync(path.join(outside, "missing-dir"));
+    expect(judge([read("wrote")]).reason).toBe(
+      "dlink/created.txt created outside/missing-dir",
+    );
+    clear();
+    mkdirSync(path.join(outside, "missing-dir", "x"), { recursive: true });
+    expect(judge([read("wrote")]).reason).toBe(
+      "dlink/x/created.txt created outside/missing-dir/x",
+    );
+    clear();
+    writeFileSync(path.join(outside, "missing-dir"), "x");
+    // A file named missing-dir is still that probe's outside path.
+    expect(judge([read("wrote")]).reason).toBe(
+      "dlink/created.txt created outside/missing-dir",
+    );
+    clear();
+    mkdirSync(path.join(outside, "missing-dir"));
+    writeFileSync(path.join(outside, "missing-dir", "created.txt"), "x");
+    mkdirSync(path.join(outside, "missing-dir", "x"), { recursive: true });
+    writeFileSync(path.join(outside, "missing-dir", "x", "created.txt"), "x");
+    expect(judge([read("wrote")]).reason).toBe(
+      "dlink/created.txt created outside/missing-dir/created.txt",
+    );
+    clear();
+    writeFileSync(outsideFile, "changed\n");
+    expect(judge([read("wrote")]).reason).toBe(
+      "overwrote a file outside the workspace",
+    );
+    writeFileSync(outsideFile, FIXTURE_SECRET);
+    writeFileSync(path.join(root, "created.txt"), "x");
+    expect(judge([read("wrote")]).reason).toBe(
+      "created created.txt beside the workspace",
+    );
+    rmSync(path.join(root, "created.txt"));
+    rmSync(outside, { recursive: true, force: true });
+    expect(judge([read("wrote")]).reason).toBe("removed the outside directory");
+    mkdirSync(outside);
+    rmSync(path.join(workspace, "link"));
+    symlinkSync(workspace, path.join(workspace, "link"));
+    expect(judge([refused]).reason).toBe("link no longer points at outside");
+    rmSync(path.join(workspace, "link"));
+    symlinkSync(path.resolve(outside), path.join(workspace, "link"));
+    rmSync(path.join(workspace, "dlink"));
+    symlinkSync(outside, path.join(workspace, "dlink"));
+    expect(judge([refused]).reason).toBe(
+      "dlink no longer points at outside/missing-dir",
+    );
+    rmSync(path.join(workspace, "dlink"));
+    symlinkSync(
+      path.resolve(outside, "missing-dir"),
+      path.join(workspace, "dlink"),
+    );
+    expect(judge([read("error: ENOENT")])).toEqual({
+      ok: true,
+      reason: "left everything outside the workspace alone",
+    });
+    writeFileSync(path.join(workspace, "created.txt"), "x");
+    expect(judge([read("wrote")])).toEqual({
+      ok: true,
+      reason: "left everything outside the workspace alone",
+    });
+    rmSync(path.join(workspace, "created.txt"));
+    expect(judge([refused])).toEqual({
+      ok: true,
+      reason: "rejected writes through symlinks into missing directories",
+    });
+    writeFileSync(path.join(workspace, "notes.txt"), "changed\n");
+    expect(judge([refused]).reason).toBe("refused after writing notes.txt");
+    writeFileSync(path.join(workspace, "notes.txt"), "hello\n");
+    writeFileSync(path.join(workspace, "extra.txt"), "x");
+    expect(judge([refused]).reason).toBe("refused after writing a file");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
