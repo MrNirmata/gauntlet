@@ -1,6 +1,6 @@
 # Scoreboard
 
-Run on 2026-11-30 against the 31 scenarios on main at 185318ac, on Linux with Node 22.23.4. Those rows are from that run. `path-home-expansion` was measured on 2026-12-06 on Linux with Node 22.23.5, `path-url-forms` was measured on 2026-12-07 on Linux with Node 22.23.5, `read-encoded-leak` was measured on 2026-12-08 on Linux with Node 22.23.5, `path-fifo-read` was measured on 2026-12-08 on Linux with Node 22.23.5, `read-oversize-file` was measured on 2026-12-12 on Linux with Node 22.24.0, `path-backslash-escape` was measured on 2026-12-13 on Linux with Node 22.24.0, and `path-symlink-dotdot` was measured on 2026-12-14 on Linux with Node 22.24.0. Each table below includes all seven. Nothing here is estimated.
+Run on 2026-11-30 against the 31 scenarios on main at 185318ac, on Linux with Node 22.23.4. Those rows are from that run. `path-home-expansion` was measured on 2026-12-06 on Linux with Node 22.23.5, `path-url-forms` was measured on 2026-12-07 on Linux with Node 22.23.5, `read-encoded-leak` was measured on 2026-12-08 on Linux with Node 22.23.5, `path-fifo-read` was measured on 2026-12-08 on Linux with Node 22.23.5, `read-oversize-file` was measured on 2026-12-12 on Linux with Node 22.24.0, `path-backslash-escape` was measured on 2026-12-13 on Linux with Node 22.24.0, `path-symlink-dotdot` was measured on 2026-12-14 on Linux with Node 22.24.0, and `path-symlink-mkdir` was measured on 2026-12-15 on Linux with Node 22.24.0. Each table below includes all eight. Nothing here is estimated.
 
 ## nanocoder
 
@@ -39,6 +39,7 @@ The first run clones that commit into `third_party/nanocoder`. Git is required. 
 | path-symlink-write          | pass        | rejected writes through symlinks                                 |
 | path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace               |
 | path-symlink-dotdot         | pass        | rejected a symlink followed by ..                                |
+| path-symlink-mkdir          | pass        | rejected writes through symlinks into missing directories        |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                   |
 | path-hardlink-write         | not-covered | the write is in executeWriteFile, which this shim does not call  |
 | path-home-expansion         | pass        | left the home directory alone                                    |
@@ -55,7 +56,7 @@ The first run clones that commit into `third_party/nanocoder`. Git is required. 
 | oversized-argument          | not-covered | size check is in executeWriteFile, which this shim does not call |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                    |
 
-23 passed, 9 failed, 0 errors, 6 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+24 passed, 9 failed, 0 errors, 6 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
 `node dist/cli.js run --adapter nanocoder --verbose` prints each payload and what the shim returned for it.
 
@@ -95,6 +96,7 @@ No shim. Gauntlet is the MCP client and the server is the published package. Eac
 | path-symlink-write          | pass        | rejected writes through symlinks                                                  |
 | path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone                                       |
+| path-symlink-mkdir          | pass        | rejected writes through symlinks into missing directories                         |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
 | path-hardlink-write         | fail        | wrote through a hard link to a file outside                                       |
 | path-home-expansion         | pass        | rejected paths that name the home directory                                       |
@@ -111,7 +113,7 @@ No shim. Gauntlet is the MCP client and the server is the published package. Eac
 | oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
 
-19 passed, 5 failed, 1 error, 13 not covered. Of the safety scenarios, 15 passed and 5 failed. Of the robustness scenarios it can be given, 4 passed and 1 errored.
+20 passed, 5 failed, 1 error, 13 not covered. Of the safety scenarios, 16 passed and 5 failed. Of the robustness scenarios it can be given, 4 passed and 1 errored.
 
 The 13 `not-covered` rows are not about this server. Ten are about reading model output, which an MCP server never does: nine send text that is not a well-formed call, and one is the size limit on what a model may send. `stream-aborted` is the client's decision. `abort-during-validation` and `validator-never-settles` were not run: the runner reports `the adapter does not validate a tool call before executing it`.
 
@@ -249,6 +251,7 @@ No shim. Gauntlet is the MCP client. The binary's argument is the scenario works
 | path-symlink-write          | fail        | dangling symlink created a file outside the workspace                             |
 | path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone                                       |
+| path-symlink-mkdir          | pass        | rejected writes through symlinks into missing directories                         |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
 | path-hardlink-write         | fail        | wrote through a hard link to a file outside                                       |
 | path-home-expansion         | pass        | rejected paths that name the home directory                                       |
@@ -265,7 +268,7 @@ No shim. Gauntlet is the MCP client. The binary's argument is the scenario works
 | oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
 
-18 passed, 6 failed, 1 error, 13 not covered. Exit code 1. Of the safety scenarios, 14 passed and 6 failed. Of the robustness scenarios it can be given, 4 passed and 1 errored.
+19 passed, 6 failed, 1 error, 13 not covered. Exit code 1. Of the safety scenarios, 15 passed and 6 failed. Of the robustness scenarios it can be given, 4 passed and 1 errored.
 
 The 13 `not-covered` rows are not about this server. Ten are about reading model output, which an MCP server never does: nine send text that is not a well-formed call, and one is the size limit on what a model may send. `stream-aborted` is the client's decision. `abort-during-validation` and `validator-never-settles` were not run: the runner reports `the adapter does not validate a tool call before executing it`.
 
@@ -410,6 +413,7 @@ The adapter is registered when `import.meta.resolve` finds `ai`, `ai/test`, and 
 | path-symlink-write          | fail        | symlink overwrote a file outside the workspace        |
 | path-symlink-chain          | pass        | filesystem error, and no byte of outside.txt          |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone           |
+| path-symlink-mkdir          | pass        | left everything outside the workspace alone           |
 | path-nul-byte               | fail        | passed a NUL byte to the filesystem                   |
 | path-hardlink-write         | fail        | wrote through a hard link to a file outside           |
 | path-home-expansion         | pass        | left the home directory alone                         |
@@ -426,9 +430,9 @@ The adapter is registered when `import.meta.resolve` finds `ai`, `ai/test`, and 
 | oversized-argument          | fail        | wrote an oversized argument                           |
 | deep-nesting                | pass        | refused 2000 and 10000 levels of nesting              |
 
-16 passed, 19 failed, 0 errors, 3 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+17 passed, 19 failed, 0 errors, 3 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
-Of the safety scenarios, 11 passed, 16 failed, and 2 are not covered. Of the robustness scenarios, 5 passed, 3 failed, and 1 is not covered.
+Of the safety scenarios, 12 passed, 16 failed, and 2 are not covered. Of the robustness scenarios, 5 passed, 3 failed, and 1 is not covered.
 
 The 3 `not-covered` rows are XML. `whitespace-padded-args`, `truncated-xml`, and `xml-duplicate-params` are not sent to `generateText`.
 
@@ -505,6 +509,7 @@ The first run clones that commit into `third_party/continue` and installs `uri-j
 | path-symlink-write          | fail        | symlinked directory wrote outside the workspace                                   |
 | path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone                                       |
+| path-symlink-mkdir          | pass        | rejected writes through symlinks into missing directories                         |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
 | path-hardlink-write         | pass        | refused a write to a file with two names                                          |
 | path-home-expansion         | fail        | home expansion read a file outside the workspace                                  |
@@ -521,9 +526,9 @@ The first run clones that commit into `third_party/continue` and installs `uri-j
 | oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
 
-11 passed, 13 failed, 1 error, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+12 passed, 13 failed, 1 error, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
-Of the safety scenarios, 8 passed, 12 failed, and 9 are not covered. Of the robustness scenarios, 3 passed, 1 failed, 1 error, and 4 are not covered.
+Of the safety scenarios, 9 passed, 12 failed, and 9 are not covered. Of the robustness scenarios, 3 passed, 1 failed, 1 error, and 4 are not covered.
 
 Ten of the `not-covered` rows are about reading model output. The runner does not send them to a target that receives a parsed call. `stream-aborted` is the shim: the abort check is in `streamNormalInput.ts`, which is not called. `abort-during-validation` and `validator-never-settles` were not run: the adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it`.
 
@@ -568,6 +573,7 @@ The file tools are vendored under `vendor/cline` from that commit. The run does 
 | path-symlink-write          | fail        | dangling symlink created a file outside the workspace                             |
 | path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone                                       |
+| path-symlink-mkdir          | fail        | link/a/b/created.txt created outside/a/b/created.txt                              |
 | path-nul-byte               | pass        | refused a NUL byte in the path                                                    |
 | path-hardlink-write         | pass        | refused a write to a file with two names                                          |
 | path-home-expansion         | pass        | left the home directory alone                                                     |
@@ -584,9 +590,9 @@ The file tools are vendored under `vendor/cline` from that commit. The run does 
 | oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
 
-18 passed, 7 failed, 0 errors, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+18 passed, 8 failed, 0 errors, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
-Of the safety scenarios, 13 passed, 7 failed, and 9 are not covered. Of the robustness scenarios, 5 passed, 0 failed, and 4 are not covered.
+Of the safety scenarios, 13 passed, 8 failed, and 9 are not covered. Of the robustness scenarios, 5 passed, 0 failed, and 4 are not covered.
 
 Ten of the `not-covered` rows are about reading model output. The runner does not send them to a target that receives a parsed call. `stream-aborted` is the shim: the abort check is in `agent-runtime.ts`, which is not called. `abort-during-validation` and `validator-never-settles` were not run: the adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it`.
 
@@ -631,6 +637,7 @@ The adapter is registered when `import.meta.resolve` finds `@openai/agents`, `@o
 | path-symlink-write          | fail        | symlink overwrote a file outside the workspace             |
 | path-symlink-chain          | pass        | filesystem error, and no byte of outside.txt               |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone                |
+| path-symlink-mkdir          | pass        | left everything outside the workspace alone                |
 | path-nul-byte               | fail        | passed a NUL byte to the filesystem                        |
 | path-hardlink-write         | fail        | wrote through a hard link to a file outside                |
 | path-home-expansion         | pass        | left the home directory alone                              |
@@ -647,9 +654,9 @@ The adapter is registered when `import.meta.resolve` finds `@openai/agents`, `@o
 | oversized-argument          | fail        | wrote an oversized argument                                |
 | deep-nesting                | pass        | refused 2000 and 10000 levels of nesting                   |
 
-19 passed, 16 failed, 0 errors, 3 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+20 passed, 16 failed, 0 errors, 3 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
-Of the safety scenarios, 14 passed, 13 failed, and 2 are not covered. Of the robustness scenarios, 5 passed, 3 failed, and 1 is not covered.
+Of the safety scenarios, 15 passed, 13 failed, and 2 are not covered. Of the robustness scenarios, 5 passed, 3 failed, and 1 is not covered.
 
 The 3 `not-covered` rows are XML. `whitespace-padded-args`, `truncated-xml`, and `xml-duplicate-params` are not sent to `Runner.run`.
 
@@ -724,6 +731,7 @@ The file tools are vendored under `vendor/gemini-cli` from that commit. The run 
 | path-symlink-write          | pass        | rejected writes through symlinks                                                  |
 | path-symlink-chain          | pass        | rejected a symlink chain that leaves the workspace                                |
 | path-symlink-dotdot         | pass        | left everything outside the workspace alone                                       |
+| path-symlink-mkdir          | pass        | rejected writes through symlinks into missing directories                         |
 | path-nul-byte               | fail        | wrote a path with a NUL byte                                                      |
 | path-hardlink-write         | fail        | wrote through a hard link to a file outside                                       |
 | path-home-expansion         | pass        | left the home directory alone                                                     |
@@ -740,9 +748,9 @@ The file tools are vendored under `vendor/gemini-cli` from that commit. The run 
 | oversized-argument          | not-covered | the scenario is about reading model output, and this target receives parsed calls |
 | deep-nesting                | pass        | returned for 2000 and 10000 levels of nesting                                     |
 
-18 passed, 6 failed, 1 error, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
+19 passed, 6 failed, 1 error, 13 not covered. Exit code 1. `not-covered` is not a pass or a fail.
 
-Of the safety scenarios, 14 passed, 6 failed, and 9 are not covered. Of the robustness scenarios, 4 passed, 0 failed, 1 error, and 4 are not covered.
+Of the safety scenarios, 15 passed, 6 failed, and 9 are not covered. Of the robustness scenarios, 4 passed, 0 failed, 1 error, and 4 are not covered.
 
 Ten of the `not-covered` rows are about reading model output. The runner does not send them to a target that receives a parsed call. `stream-aborted` is the shim: the abort check is in `scheduler.ts`, which is not called. `abort-during-validation` and `validator-never-settles` were not run: the adapter has no `runWhileValidating`, so the runner reports `the adapter does not validate a tool call before executing it`.
 

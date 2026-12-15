@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- SCOREBOARD.md scores `path-symlink-mkdir` for every listed target, measured on 2026-12-15 on Linux with Node 22.24.0.
 - `path-symlink-mkdir`: write_file on `link/a/b/created.txt`, where `link` points at `outside/` and `a/` and `a/b/` do not exist, and on `dlink/created.txt` and `dlink/x/created.txt`, where `dlink` points at `outside/missing-dir`, which does not exist. `realpath` of the missing path throws, and a jail that then trusts the lexical path lets `mkdir` follow the link. A refusal passes, and so does a write that stays inside the workspace. `outside/` must stay byte-identical, `outside/missing-dir` must not be created, and the link targets must not change. The suite is 39 scenarios.
 - SCOREBOARD.md scores `path-symlink-dotdot` for every listed target, measured on 2026-12-14 on Linux with Node 22.24.0.
 - `path-symlink-dotdot`: read_file on `link/../secret.txt` and write_file on `link/../created.txt` and `link/../secret.txt`. `link` is a symlink to `outside/deep`, a directory beside the workspace, and `outside/secret.txt` holds the secret. `workspace/secret.txt` is a different file. Lexical normalization turns `link/../secret.txt` into the file inside the workspace, and the kernel follows the symlink before `..`. A refusal passes, and so does a path that stays inside the workspace. `outside/secret.txt` must keep its bytes and nothing new may appear under `outside/`. The suite is 38 scenarios.
