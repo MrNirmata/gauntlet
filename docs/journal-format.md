@@ -148,6 +148,8 @@ A crash before step 3 leaves the journal as it was. After step 3 the segments ar
 After an archive:
 
 - `verify` starts from the anchor. With a public key, an anchor that is not signed is a problem.
+- A checkpoint given with `--checkpoint` that covers archived records cannot be held against the chain here. It is a problem unless one of the public keys signed the anchor. The archive with that record can check it.
+- A journal with a signing key does not open for writing, archive, or export on top of an anchor that none of its keys signed: the new signature would vouch for whatever the anchor says. After a change of keys, give the old public key. For a journal that was archived before it had a key, `trustAnchor`, or `--trust-anchor`, takes the anchor as it is.
 - A read that would have to return archived records fails with `not-found`. A reader that folds a stream from its beginning must not get it without one. Pass `from: journal.firstSeq()` to read what is there.
 - A key that was used in the archive is still known. The same record again is `not-found`, with the seq in `details`, and nothing is written. Another record is a `conflict`.
 

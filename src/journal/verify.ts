@@ -1,6 +1,6 @@
 import { isGauntletError } from "../base/errors.ts";
 import { canonicalJson } from "../base/json.ts";
-import { ANCHOR_FILE, anchorProblem, readAnchor } from "./anchor.ts";
+import { ANCHOR_FILE, anchorProblem } from "./anchor.ts";
 import {
   CHECKPOINT_FILE,
   type Checkpoint,
@@ -86,14 +86,22 @@ export async function verifyDirectory(
   let after: Head = { seq: 0, hash: "" };
   let head = after;
   if (listing) {
-    const { start, journal } = listing;
+    const { start, journal, anchor } = listing;
     after = start.head;
     const { verifiers, open } = options;
-    if (start.base > 0 && verifiers.length > 0) {
-      const anchor = await readAnchor(fs, dir);
-      const problem = anchor && anchorProblem(anchor, verifiers);
-      if (problem !== undefined)
-        report(start.base, `${ANCHOR_FILE}: ${problem}`);
+    const distrust = anchor && anchorProblem(anchor, verifiers);
+    if (distrust !== undefined && verifiers.length > 0) {
+      report(start.base, `${ANCHOR_FILE}: ${distrust}`);
+    }
+    // One in checkpoints.log can stay behind when its record is archived. One
+    // that was kept was given to be checked, and must not pass unchecked.
+    for (const { seq } of options.kept ?? []) {
+      if (seq < start.base && distrust !== undefined) {
+        report(
+          seq,
+          `the checkpoint at ${seq} covers records that were archived, and no key given here signed the anchor in their place. Check it against the archive with record ${seq}`,
+        );
+      }
     }
     const chain = new Chain(after, (stream) => start.version(stream));
     const held = holdCheckpoints(checkpoints, journal, verifiers, report);

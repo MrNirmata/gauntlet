@@ -1,9 +1,17 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { encodeAnchor } from "../../src/journal/anchor.ts";
+import { copyToArchive } from "../../src/journal/archive.ts";
 import { verifyBundle } from "../../src/journal/bundle.ts";
 import { nodeFs } from "../../src/journal/fs.ts";
-import { createVerifier, generateKeys } from "../../src/journal/keys.ts";
+import {
+  createSigner,
+  createVerifier,
+  generateKeys,
+} from "../../src/journal/keys.ts";
+import { Ledger } from "../../src/journal/ledger.ts";
+import { genesisHash } from "../../src/journal/record.ts";
 import type { FileJournal } from "../../src/journal/settings.ts";
 import { verifyDirectory } from "../../src/journal/verify.ts";
 import {
@@ -150,6 +158,127 @@ test("an anchor that was changed or signed by nobody is found", async () => {
   flip(path.join(dir, "anchor"), 200, 0);
   expect(await codeOf(open(dir))).toBe("corrupt");
   expect((await verifyDirectory(nodeFs, dir, { verifiers })).ok).toBe(false);
+});
+
+// Archived without a key, so that anyone could have written the anchor.
+async function unsignedArchive(): Promise<string> {
+  const root = tempDir();
+  const dir = path.join(root, "live");
+  const journal = await open(dir);
+  await fill(journal);
+  await journal.archive({ to: path.join(root, "old"), through: 8 });
+  await journal.close();
+  return dir;
+}
+
+test("nothing is signed on top of an anchor that no key vouches for", async () => {
+  const dir = await unsignedArchive();
+  const to = path.join(dir, "..", "next");
+  const before = readdirSync(dir).sort();
+  expect(await codeOf(open(dir, options))).toBe("corrupt");
+  const reader = await open(dir, { ...options, readOnly: true });
+  expect(await codeOf(reader.exportStream("odd"))).toBe("corrupt");
+  await reader.close();
+  expect(readdirSync(dir).sort()).toEqual(before);
+
+  const journal = await open(dir, { ...options, trustAnchor: true });
+  expect((await journal.exportStream("odd")).statement.last).toBe(7);
+  await journal.archive({ to });
+  await journal.close();
+  await (await open(dir, options)).close();
+
+  // The key changed: the old public key vouches for the anchor.
+  const { privateKey } = generateKeys();
+  expect(await codeOf(open(dir, { signingKey: privateKey }))).toBe("corrupt");
+  const renewed = await open(dir, {
+    signingKey: privateKey,
+    publicKeys: [keys.publicKey],
+  });
+  await renewed.checkpoint();
+  await renewed.close();
+});
+
+test("an anchor that is put in while the journal is open is not signed", async () => {
+  const root = tempDir();
+  const dir = path.join(root, "live");
+  const journal = await open(dir, options);
+  await fill(journal);
+  await journal.archive({ to: path.join(root, "old"), through: 4 });
+  const ledger = new Ledger({ seq: 4, hash: "0".repeat(64) });
+  ledger.archiveTo(4);
+  writeFileSync(
+    path.join(dir, "anchor"),
+    encodeAnchor("test", ledger, undefined),
+  );
+  expect(await codeOf(journal.archive({ to: path.join(root, "x") }))).toBe(
+    "corrupt",
+  );
+  expect(existsSync(path.join(root, "x"))).toBe(false);
+  expect(await codeOf(journal.exportStream("odd"))).toBe("corrupt");
+  await journal.close();
+  // The copy reads the anchor again, and signs what it read.
+  const copy = copyToArchive({
+    fs: nodeFs,
+    dir,
+    to: path.join(root, "y"),
+    segments: [],
+    next: undefined,
+    head: ledger.head,
+    signer: createSigner(keys.privateKey),
+    verifiers,
+    trustAnchor: false,
+  });
+  expect(await codeOf(copy)).toBe("corrupt");
+});
+
+test("an anchor in place of the genesis is damage", async () => {
+  const root = tempDir();
+  const dir = path.join(root, "live");
+  await (await open(dir)).close();
+  // With the right hash, so that the chain goes on from it.
+  const ledger = new Ledger({ seq: 0, hash: genesisHash("test") });
+  writeFileSync(
+    path.join(dir, "anchor"),
+    encodeAnchor("test", ledger, undefined),
+  );
+  for (const keysGiven of [[], verifiers]) {
+    const report = await verifyDirectory(nodeFs, dir, { verifiers: keysGiven });
+    expect(report.ok).toBe(false);
+  }
+  rmSync(path.join(dir, "anchor"));
+  expect((await verifyDirectory(nodeFs, dir, { verifiers })).ok).toBe(true);
+});
+
+test("a kept checkpoint for archived records does not pass unchecked", async () => {
+  const root = tempDir();
+  const dir = path.join(root, "live");
+  const old = path.join(root, "old");
+  const journal = await open(dir, options);
+  await fill(journal);
+  await journal.archive({ to: old, through: 8 });
+  await journal.close();
+  const { checkpoints } = await verifyDirectory(nodeFs, old, { verifiers });
+  const last = checkpoints.last as NonNullable<typeof checkpoints.last>;
+  // Another history up to there. Without the key nobody can tell from here.
+  const kept = [{ ...last, seq: 5 }];
+  const blind = await verifyDirectory(nodeFs, dir, { verifiers: [], kept });
+  expect(blind.problems.map((item) => item.problem).join()).toContain(
+    "covers records that were archived",
+  );
+  const signed = await verifyDirectory(nodeFs, dir, {
+    verifiers,
+    kept: [last],
+  });
+  expect(signed.problems).toEqual([]);
+
+  const unsigned = await unsignedArchive();
+  for (const keysGiven of [[], verifiers]) {
+    const report = await verifyDirectory(nodeFs, unsigned, {
+      verifiers: keysGiven,
+      kept,
+    });
+    expect(report.ok).toBe(false);
+  }
 });
 
 test("an archive that stops at any step loses nothing and can be done again", async () => {

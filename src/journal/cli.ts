@@ -15,7 +15,7 @@ import { type Checkpoint, toCheckpoint } from "./checkpoint.ts";
 import { openFileJournal } from "./file.ts";
 import { hasCode, nodeFs } from "./fs.ts";
 import { createVerifier, generateKeys } from "./keys.ts";
-import type { FileJournal } from "./settings.ts";
+import type { FileJournal, FileJournalOptions } from "./settings.ts";
 import type { JournalRecord, ReadOptions } from "./types.ts";
 import { verifyDirectory } from "./verify.ts";
 
@@ -39,6 +39,12 @@ const PUBLIC_KEY: Flag = {
   type: "list",
   value: "<file>",
   describe: "public key in PEM form, more than one with commas",
+};
+
+const TRUST_ANCHOR: Flag = {
+  name: "trust-anchor",
+  type: "boolean",
+  describe: "sign on top of an earlier archive that none of these keys signed",
 };
 
 function printJson(context: CommandContext, value: unknown): void {
@@ -95,19 +101,29 @@ async function readText(context: CommandContext, file: string) {
   }
 }
 
-async function signingKeyOf(
+async function keysOf(
   context: CommandContext,
-): Promise<{ readonly signingKey?: string }> {
+): Promise<
+  Pick<FileJournalOptions, "signingKey" | "publicKeys" | "trustAnchor">
+> {
   const file = context.string("key");
-  return file === undefined
-    ? {}
-    : { signingKey: await readText(context, file) };
+  const publicKeys: string[] = [];
+  for (const name of context.list("public-key")) {
+    publicKeys.push(await readText(context, name));
+  }
+  return {
+    ...(file === undefined
+      ? {}
+      : { signingKey: await readText(context, file) }),
+    publicKeys,
+    trustAnchor: context.boolean("trust-anchor"),
+  };
 }
 
 async function withReader(
   context: CommandContext,
   task: (journal: FileJournal) => Promise<number>,
-  options: { readonly signingKey?: string } = {},
+  options: FileJournalOptions = {},
 ): Promise<number> {
   const journal = await openFileJournal(dirOf(context), {
     readOnly: true,
@@ -362,13 +378,15 @@ const exportBundle: Command = {
       value: "<file>",
       describe: "a new file for the bundle, stdout when left out",
     },
+    PUBLIC_KEY,
+    TRUST_ANCHOR,
     JSON_FLAG,
   ],
   examples: [
     "gauntlet journal export ./journal --stream run:42 --key journal.key --out run-42.json",
   ],
   async run(context) {
-    const key = await signingKeyOf(context);
+    const keys = await keysOf(context);
     return withReader(
       context,
       async (journal) => {
@@ -390,7 +408,7 @@ const exportBundle: Command = {
         }
         return EXIT.ok;
       },
-      key,
+      keys,
     );
   },
 };
@@ -513,6 +531,8 @@ const archive: Command = {
       value: "<file>",
       describe: "private key to sign the anchor with",
     },
+    PUBLIC_KEY,
+    TRUST_ANCHOR,
     JSON_FLAG,
   ],
   examples: [
@@ -525,7 +545,7 @@ const archive: Command = {
     await withReader(context, async () => EXIT.ok);
     const journal = await openFileJournal(dirOf(context), {
       clock: context.clock,
-      ...(await signingKeyOf(context)),
+      ...(await keysOf(context)),
     });
     try {
       if (context.boolean("seal")) await journal.seal();

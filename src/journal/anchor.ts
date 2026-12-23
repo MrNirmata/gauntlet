@@ -88,6 +88,9 @@ function decode(bytes: Buffer): Anchor | undefined {
   const streams = toStreams(value.streams);
   const keys = toKeys(value.keys);
   if (!head || !streams || !keys) return undefined;
+  // At 0 nothing was archived. An anchor there would only stand in for the
+  // genesis, and no archive() writes one.
+  if (head.seq === 0) return undefined;
   if (keys.some(([id]) => id >= streams.length)) return undefined;
   return {
     journal: value.journal,
@@ -98,6 +101,27 @@ function decode(bytes: Buffer): Anchor | undefined {
         : undefined,
     text,
   };
+}
+
+// What gets signed here covers the archived records too, and the anchor is all
+// that is left of them. So a signature on top of an anchor that none of these
+// keys signed would vouch for whatever someone wrote there.
+export function checkAnchor(
+  anchor: Anchor | undefined,
+  settings: {
+    readonly signer: Signer | undefined;
+    readonly verifiers: readonly Verifier[];
+    readonly trustAnchor: boolean;
+  },
+): void {
+  if (!anchor || !settings.signer || settings.trustAnchor) return;
+  const problem = anchorProblem(anchor, settings.verifiers);
+  if (problem === undefined) return;
+  throw new GauntletError(
+    "corrupt",
+    `${problem}, so nothing is signed on top of it. Give the public key it was signed with, or trustAnchor if you know that it is right`,
+    { details: { seq: anchor.ledger.head.seq } },
+  );
 }
 
 // What is wrong with the signature, for someone who holds these keys.

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { GauntletError, isGauntletError } from "../base/errors.ts";
-import { ANCHOR_FILE, readAnchor } from "./anchor.ts";
+import { ANCHOR_FILE, type Anchor, readAnchor } from "./anchor.ts";
 import { Catalog } from "./catalog.ts";
 import {
   CHECKPOINT_FILE,
@@ -43,6 +43,7 @@ export type Recovery = {
 };
 
 export type Recovered = {
+  readonly anchor: Anchor | undefined;
   readonly catalog: Catalog;
   // How the last segment ends. Undefined when it was not read, because the
   // index covers all of it.
@@ -57,6 +58,7 @@ export type Listing = {
   readonly journal: string;
   // Where the segments start: the anchor, or the genesis.
   readonly start: Ledger;
+  readonly anchor: Anchor | undefined;
   readonly segments: readonly string[];
   // Segments that are in the archive and were not removed here.
   readonly leftovers: readonly string[];
@@ -85,6 +87,7 @@ export async function listJournal(
     return {
       journal: anchor.journal,
       start,
+      anchor,
       segments: found.filter((name) => !isGone(name)),
       leftovers: found.filter(isGone),
     };
@@ -103,6 +106,7 @@ export async function listJournal(
   return {
     journal,
     start: new Ledger({ seq: 0, hash: genesisHash(journal) }),
+    anchor: undefined,
     segments: found,
     leftovers: [],
   };
@@ -153,6 +157,7 @@ export async function recover(
   const last = checkpoints?.items.at(-1);
   if (last) await holdToCheckpoint(fs, dir, catalog, last, journal);
   return {
+    anchor: listing.anchor,
     catalog,
     tail,
     checkpoints,

@@ -1,9 +1,8 @@
 import { GauntletError, isGauntletError } from "../base/errors.ts";
-import { readAnchor } from "./anchor.ts";
+import { checkAnchor, readAnchor } from "./anchor.ts";
 import { buildBundle } from "./bundle.ts";
 import type { Catalog } from "./catalog.ts";
 import { JournalCore } from "./core.ts";
-import type { JournalFs } from "./fs.ts";
 import { noSigningKey } from "./keys.ts";
 import { Ledger } from "./ledger.ts";
 import { lockHolder } from "./lock.ts";
@@ -45,10 +44,10 @@ export function readingSide(
     close: () => core.close(),
     firstSeq: () => catalog.ledger.base + 1,
     exportStream: async (stream) => {
-      const { signer, clock, fs, dir } = settings;
+      const { signer, clock } = settings;
       if (!signer) throw noSigningKey();
       const { base } = catalog.ledger;
-      const start = await startOf(fs, dir, catalog);
+      const start = await startOf(settings, catalog);
       return buildBundle(
         {
           journal: catalog.journal,
@@ -67,21 +66,21 @@ export function readingSide(
 
 // The ledger as it was before the first record that is here.
 export async function startOf(
-  fs: JournalFs,
-  dir: string,
+  settings: Settings,
   catalog: Catalog,
 ): Promise<Ledger> {
   const { base } = catalog.ledger;
   if (base === 0) {
     return new Ledger({ seq: 0, hash: genesisHash(catalog.journal) });
   }
-  const anchor = await readAnchor(fs, dir);
+  const anchor = await readAnchor(settings.fs, settings.dir);
   if (anchor?.ledger.base !== base) {
     throw new GauntletError(
       "unavailable",
       "the journal was archived in the meantime. Try again",
     );
   }
+  checkAnchor(anchor, settings);
   return Ledger.restore(anchor.ledger);
 }
 

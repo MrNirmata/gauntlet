@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { GauntletError } from "../base/errors.ts";
-import { ANCHOR_FILE, encodeAnchor } from "./anchor.ts";
+import { ANCHOR_FILE, checkAnchor, encodeAnchor } from "./anchor.ts";
 import {
   CHECKPOINT_FILE,
   encodeCheckpoint,
@@ -17,7 +17,7 @@ import {
   writeAll,
   writeAtomic,
 } from "./fs.ts";
-import type { Signer } from "./keys.ts";
+import type { Signer, Verifier } from "./keys.ts";
 import type { Ledger } from "./ledger.ts";
 import { listJournal } from "./recover.ts";
 import {
@@ -55,6 +55,8 @@ export type CopyOptions = {
   readonly next: Segment | undefined;
   readonly head: Head;
   readonly signer: Signer | undefined;
+  readonly verifiers: readonly Verifier[];
+  readonly trustAnchor: boolean;
 };
 
 export type Copied = {
@@ -73,6 +75,7 @@ export async function copyToArchive(options: CopyOptions): Promise<Copied> {
   if (!listing) throw new GauntletError("not-found", `no journal in ${dir}`);
   const { journal, start } = listing;
   const from = start.base;
+  checkAnchor(listing.anchor, options);
 
   const ledger = await checkSegments(options, journal, start);
   const after = ledger.head;

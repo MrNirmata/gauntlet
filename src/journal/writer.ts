@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Semaphore } from "../base/async.ts";
 import { GauntletError, messageOf } from "../base/errors.ts";
-import { readAnchor, writeAnchor } from "./anchor.ts";
+import { checkAnchor, readAnchor, writeAnchor } from "./anchor.ts";
 import {
   ARCHIVE_MARKER,
   type ArchiveReport,
@@ -51,6 +51,7 @@ export async function openWriter(
         `${dir} holds journal ${recovered.catalog.journal}, not ${id}`,
       );
     }
+    checkAnchor(recovered?.anchor, settings);
     if (recovered) await repair(fs, dir, recovered);
     const journal = id ?? randomUUID();
     const catalog =
@@ -208,7 +209,7 @@ class WriterBackend implements Backend {
   }
 
   async #archive(options: ArchiveOptions): Promise<ArchiveReport> {
-    const { fs, dir, signer } = this.#settings;
+    const { fs, dir, signer, verifiers, trustAnchor } = this.#settings;
     const catalog = this.#catalog;
     const { through } = options;
     if (through !== undefined && !isCount(through, 1)) {
@@ -229,7 +230,7 @@ class WriterBackend implements Backend {
       to,
       segments: [],
       bytes: 0,
-      after: (await startOf(fs, dir, catalog)).head,
+      after: (await startOf(this.#settings, catalog)).head,
     };
     if (chosen.length > 0) {
       // Appends go on while this copies: it reads sealed segments only.
@@ -241,6 +242,8 @@ class WriterBackend implements Backend {
         next: catalog.segments[chosen.length],
         head: catalog.ledger.head,
         signer,
+        verifiers,
+        trustAnchor,
       });
       await this.#running().exclusive(async () => {
         // From here on the segments are out of the journal, whether or not

@@ -51,6 +51,9 @@ export type FileJournalOptions = {
   // Public keys whose checkpoints count in verify(). The one of signingKey
   // always does.
   readonly publicKeys?: readonly string[];
+  // Sign on top of an anchor that none of these keys signed. For a journal
+  // that was archived before it had a key.
+  readonly trustAnchor?: boolean;
   // Sign a checkpoint when this many records came after the last one.
   readonly checkpointEvery?: number;
 };
@@ -93,6 +96,7 @@ export type Settings = {
   readonly segmentBytes: number;
   readonly signer: Signer | undefined;
   readonly verifiers: readonly Verifier[];
+  readonly trustAnchor: boolean;
   readonly checkpointEvery: number | undefined;
 };
 
@@ -144,6 +148,7 @@ export function readSettings(
       ...(signer ? [signer] : []),
       ...(options.publicKeys ?? []).map(createVerifier),
     ],
+    trustAnchor: options.trustAnchor ?? false,
     checkpointEvery,
   };
 }
