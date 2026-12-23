@@ -4,6 +4,7 @@ import path from "node:path";
 import { KeyedMutex } from "../base/async.ts";
 import { GauntletError, messageOf } from "../base/errors.ts";
 import { digest, isPlainObject, isRecord } from "../base/json.ts";
+import { isSecret, scrubSecrets } from "../base/secrets.ts";
 import { MIN_SECRET, scrub } from "./failure.ts";
 import { abortError } from "./http.ts";
 import { type ModelUsage, responseEvents } from "./parts.ts";
@@ -61,9 +62,6 @@ export type RecordingOptions = {
   // a request, but a tool result can hold one.
   readonly secrets: readonly string[];
 };
-
-// What a key of the providers looks like, for one nobody listed.
-const KEY_SHAPE = /\bsk-[A-Za-z0-9_-]{16,}/g;
 
 // Requests one recorder can tell apart.
 export const MAX_RECORDED_KEYS = 100_000;
@@ -130,11 +128,15 @@ export class RecordingModel implements ModelClient {
       const before = again ? await readCassette(dir, key) : undefined;
       const { metadata: _, ...sent } = request;
       let redacted = before?.redacted ?? false;
+      const hide = (): string => {
+        redacted = true;
+        return "[redacted]";
+      };
       const clean = (value: unknown): unknown => {
         if (typeof value === "string") {
-          const text = scrub(value, secrets, Number.POSITIVE_INFINITY).replace(
-            KEY_SHAPE,
-            "[redacted]",
+          // The second pass is for a secret nobody listed.
+          const text = scrubSecrets(
+            scrub(value, secrets, Number.POSITIVE_INFINITY),
           );
           redacted ||= text !== value;
           return text;
@@ -144,7 +146,9 @@ export class RecordingModel implements ModelClient {
         return Object.fromEntries(
           Object.entries(value).map(([name, item]) => [
             clean(name),
-            clean(item),
+            typeof item === "string" && isSecret(name, item)
+              ? hide()
+              : clean(item),
           ]),
         );
       };

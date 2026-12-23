@@ -206,6 +206,43 @@ describe("cassettes", () => {
     });
   });
 
+  it("hides a secret nobody listed, by its shape or its name", async () => {
+    const recorder = new RecordingModel(
+      new ScriptedModel([
+        {
+          text: "Authorization: Bearer abcdefgh12345678 and ghp_abcdefghijklmnop",
+        },
+      ]),
+      { dir, secrets: [] },
+    );
+    const request: ModelRequest = {
+      ...asking("clone https://me:pa55word@example.com/repo"),
+      tools: [
+        {
+          name: "login",
+          description: "",
+          inputSchema: {
+            properties: { password: { default: "x" } },
+            token: "plainword",
+          },
+        },
+      ],
+    };
+    await recorder.generate(request);
+    const [name] = await readdir(dir);
+    const text = await readFile(path.join(dir, name ?? ""), "utf8");
+    expect(text).not.toMatch(/abcdefgh|pa55word|plainword/);
+    expect(JSON.parse(text)).toMatchObject({
+      redacted: true,
+      // A schema that has a property of that name keeps it.
+      request: {
+        tools: [
+          { inputSchema: { properties: { password: { default: "x" } } } },
+        ],
+      },
+    });
+  });
+
   it("refuses a secret too short to look for", () => {
     const inner = new ScriptedModel([]);
     expect(

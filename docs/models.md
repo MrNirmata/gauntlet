@@ -207,8 +207,9 @@ Asked for a request that has no recording, or more often than it was recorded,
 it fails with `not-found`. With `onMiss` it asks that client. Errors are not
 recorded.
 
-A recorder replaces the `secrets` it is given and text that starts with `sk-`,
-in the request and in the response. The digest is made before that, so the
+A recorder replaces the `secrets` it is given, text in the shape of a known kind
+of key, and a string under a name such as `password`, in the request and in the
+response. The digest is made before that, so the
 replay finds the file. A cassette with `redacted: true` does not replay exactly
 what the model said. A secret that is encoded, split over two strings, or not
 listed is written as it is. Look at a cassette before you commit it.

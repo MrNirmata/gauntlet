@@ -581,6 +581,27 @@ describe("Messages streams", () => {
     });
   });
 
+  it("refuses an answer that leaves out a token count", async () => {
+    const whole = { content: [], stop_reason: "end_turn" };
+    for (const usage of [{}, { input_tokens: 5 }, { output_tokens: 1 }]) {
+      await expect(
+        fed(anthropic, [{ ...whole, usage }]).generate(REQUEST),
+        JSON.stringify(usage),
+      ).rejects.toThrowError(/how many tokens/);
+    }
+    // The count in message_start is not the count of the answer.
+    await expect(
+      collect(
+        fed(anthropic, [
+          messageStart,
+          { type: "message_delta", delta: { stop_reason: "end_turn" } },
+          { type: "message_stop" },
+        ]),
+        REQUEST,
+      ),
+    ).rejects.toThrowError(/how many tokens/);
+  });
+
   it("keeps a call that max_tokens cut, and does not say tool-calls", async () => {
     const response = await collect(
       fed(anthropic, [

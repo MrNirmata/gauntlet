@@ -189,24 +189,34 @@ function stopReason(reason: string): StopReason {
 // The counts in a stream are totals so far, and a later event repeats only
 // some of them.
 class UsageReader {
-  #input = 0;
-  #output = 0;
+  #input: number | undefined;
+  #output: number | undefined;
   #cacheRead = 0;
   #cacheWrite = 0;
 
   read(usage: JsonText): this {
-    const count = (key: string, held: number): number =>
-      usage.get(key)?.count() ?? held;
-    this.#input = count("input_tokens", this.#input);
-    this.#output = count("output_tokens", this.#output);
-    this.#cacheRead = count("cache_read_input_tokens", this.#cacheRead);
-    this.#cacheWrite = count("cache_creation_input_tokens", this.#cacheWrite);
+    const count = (key: string): number | undefined => usage.get(key)?.count();
+    this.#input = count("input_tokens") ?? this.#input;
+    this.#output = count("output_tokens") ?? this.#output;
+    this.#cacheRead = count("cache_read_input_tokens") ?? this.#cacheRead;
+    this.#cacheWrite = count("cache_creation_input_tokens") ?? this.#cacheWrite;
     return this;
+  }
+
+  // message_start has an output count too, from before the model wrote. It is
+  // dropped, so that a stream which never sends the real one is an error.
+  begin(usage: JsonText): void {
+    this.read(usage);
+    this.#output = undefined;
   }
 
   // input_tokens leaves out what went through the cache. The other providers
   // count it in, and so does Usage.
   total(): ModelUsage {
+    // Read as 0, a missing count would let a run past its token limit.
+    if (this.#input === undefined || this.#output === undefined) {
+      throw protocol("the response does not say how many tokens it used");
+    }
     return {
       inputTokens: this.#input + this.#cacheRead + this.#cacheWrite,
       outputTokens: this.#output,
@@ -246,7 +256,7 @@ class Decoder implements StreamDecoder {
     if (type === "message_start") {
       const message = data.need("message");
       this.#model = message.need("model").string();
-      this.#usage.read(message.need("usage"));
+      this.#usage.begin(message.need("usage"));
       return [];
     }
     if (!/^(?:content_block|message)_/.test(type)) return [];
