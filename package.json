@@ -48,6 +48,10 @@
       "types": "./dist/risk/index.d.ts",
       "import": "./dist/risk/index.js"
     },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
     "./stats": {
       "types": "./dist/stats/index.d.ts",
       "import": "./dist/stats/index.js"

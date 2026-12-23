@@ -1,0 +1,32 @@
+{
+  // Runs without a provider: the model is a script, one entry for each step.
+  // Put "anthropic/<model>" or "openai/<model>" here for a real one.
+  "name": "notes",
+  "model": {
+    "script": [
+      {
+        "text": "I look at what is there.",
+        "calls": [
+          { "name": "list", "args": {} },
+          { "name": "read_file", "args": { "path": "todo.txt" } }
+        ]
+      },
+      {
+        "text": "The second item is done, so I cross it off.",
+        "calls": [
+          {
+            "name": "edit_file",
+            "args": { "path": "todo.txt", "old": "[ ] water", "new": "[x] water" }
+          }
+        ]
+      },
+      { "text": "The list is up to date." }
+    ]
+  },
+  "system": "You keep a list of things to do. Change nothing else.",
+  "tools": {
+    "files": { "workspace": "workspace", "write": true }
+  },
+  "limits": { "steps": 10, "toolCalls": 20, "time": "10m" },
+  "policy": "notes.policy"
+}

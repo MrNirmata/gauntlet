@@ -11,6 +11,11 @@ type Group = {
 // The first word of a command names the module that has it. A module is
 // loaded when its word is used, so `gauntlet run` does not pay for the rest.
 export const GROUPS: Readonly<Record<string, Group>> = {
+  agent: {
+    module: "runtime",
+    summary: "run an agent that survives a crash, and answer what it asks",
+    load: () => import("./runtime/cli.ts"),
+  },
   policy: {
     module: "policy",
     summary: "check, test, and explain the policy a tool call is held to",
