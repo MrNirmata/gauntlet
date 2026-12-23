@@ -16,7 +16,11 @@
         "calls": [
           {
             "name": "edit_file",
-            "args": { "path": "todo.txt", "old": "[ ] water", "new": "[x] water" }
+            "args": {
+              "path": "todo.txt",
+              "old": "[ ] water",
+              "new": "[x] water"
+            }
           }
         ]
       },

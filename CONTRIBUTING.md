@@ -33,7 +33,7 @@ The check must hold in any language. Test what the adapter returned and what is 
 
 `reference-naive` should fail the new scenario. `reference-hardened` should pass it. Extend the policy object in `src/adapters/reference.ts` when the new case is another switch on the same executor. Add a third adapter only when the case is a different parser. When a correct but unhardened parser is safe from the case, the naive adapter may pass. Add the id to `NAIVE_PASSES` in `test/scenarios.test.ts` and say why in a comment.
 
-`test/scenarios.test.ts` runs every scenario against both adapters. Add the row to the scenario table in README.md. A test fails when a scenario is missing from it. Add the id to the category list in `.github/ISSUE_TEMPLATE/scenario.yml` when the category is new.
+`test/scenarios.test.ts` runs every scenario against both adapters. Add the row to the scenario table in `docs/harness.md`. A test fails when a scenario is missing from it. Add the id to the category list in `.github/ISSUE_TEMPLATE/scenario.yml` when the category is new.
 
 ## Add an adapter
 

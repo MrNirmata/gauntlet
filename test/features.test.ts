@@ -370,10 +370,10 @@ test("exec output past the limit is an error", async () => {
   ]);
 });
 
-test("the README names every scenario", () => {
-  const readme = readFileSync("README.md", "utf8");
+test("docs/harness.md names every scenario", () => {
+  const page = readFileSync("docs/harness.md", "utf8");
   for (const item of scenarios) {
-    expect(readme, item.id).toContain(`| ${item.id} `);
+    expect(page, item.id).toContain(`| ${item.id} `);
   }
 });
 
