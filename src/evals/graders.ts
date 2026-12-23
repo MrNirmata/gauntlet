@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
+import path from "node:path";
 import { type Decoded, type Decoder, decoders } from "../base/decode.ts";
 import { GauntletError } from "../base/errors.ts";
 import { digest, type Json, parseJson } from "../base/json.ts";
@@ -449,6 +450,13 @@ function commandGrader(spec: SpecOf<typeof commandSpec>): Compiled["grade"] {
         "a command grader needs a world with a directory",
       );
     }
+    const link = file === "node" ? linkOut(directory) : undefined;
+    if (link !== undefined) {
+      return {
+        passed: false,
+        detail: `not run: ${show(link)} is a link that leaves the files of the world`,
+      };
+    }
     return new Promise((resolve, reject) => {
       const [program, given] =
         file === "node"
@@ -495,6 +503,27 @@ function commandGrader(spec: SpecOf<typeof commandSpec>): Compiled["grade"] {
 // The permission model compares real paths.
 function confined(directory: string): readonly string[] {
   return ["--permission", `--allow-fs-read=${realpathSync(directory)}/`];
+}
+
+// It also follows links, wherever they lead. The first one that leads out, or
+// to a place that cannot be found.
+function linkOut(directory: string): string | undefined {
+  const root = realpathSync(directory);
+  const links = readdirSync(root, {
+    recursive: true,
+    withFileTypes: true,
+  }).filter((entry) => entry.isSymbolicLink());
+  for (const { parentPath, name } of links) {
+    const at = path.join(parentPath, name);
+    let target: string | undefined;
+    try {
+      target = realpathSync(at);
+    } catch {
+      // It leads nowhere now, and could lead somewhere in a moment.
+    }
+    if (!target?.startsWith(root + path.sep)) return path.relative(root, at);
+  }
+  return undefined;
 }
 
 export type CustomGrader = {

@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isGauntletError } from "../../src/base/errors.ts";
@@ -271,6 +271,30 @@ describe("other graders", () => {
     }
     expect(works).toEqual(["own"]);
   });
+
+  it.each([
+    ["to a file outside", "../secret", false],
+    ["to a directory outside", "..", false],
+    ["to nothing", "../later", false],
+    ["to a file of the world", "own", true],
+  ])(
+    "runs node only when no link leaves the world: %s",
+    async (_, to, runs) => {
+      const home = tempDir();
+      const directory = path.join(home, "world");
+      mkdirSync(path.join(directory, "deep"), { recursive: true });
+      writeFileSync(path.join(home, "secret"), "hunter2");
+      writeFileSync(path.join(directory, "own"), "mine");
+      symlinkSync(
+        to === "own"
+          ? path.join(directory, "own")
+          : path.resolve(directory, to),
+        path.join(directory, "deep", "link"),
+      );
+      const spec = { type: "command", command: ["node", "-e", "0"] };
+      expect(await passes(spec, { directory })).toBe(runs);
+    },
+  );
 
   it("calls a command that cannot start an error and not a failure", async () => {
     const spec = { type: "command", command: ["no-such-program-here"] };

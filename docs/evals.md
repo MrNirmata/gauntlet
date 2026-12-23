@@ -422,7 +422,8 @@ graders decide the trial. An efficiency grader is only shown.
 
 A `command` grader runs after the agent is done, and what it runs may be a file
 that the agent wrote. When the command is `node`, the program can read the files
-of the world, write nothing, and start no process. On Node 25 it has no network
+of the world, write nothing, and start no process. It is not run when a link
+among the files leads out of them, and the grader fails. On Node 25 it has no network
 either. On Node 22 and 24 it has, and on all of them it can send signals to your
 other processes. Any other command runs with all your rights. For an agent you do
 not trust, run the whole eval in a container.
