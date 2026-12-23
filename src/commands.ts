@@ -2,6 +2,8 @@ import { type Command, EXIT, findCommand, runCommand } from "./base/command.ts";
 import { printable } from "./text.ts";
 
 type Group = {
+  // The directory in src, which is not always the word.
+  readonly module: string;
   readonly summary: string;
   load(): Promise<{ readonly commands: readonly Command[] }>;
 };
@@ -10,18 +12,22 @@ type Group = {
 // loaded when its word is used, so `gauntlet run` does not pay for the rest.
 export const GROUPS: Readonly<Record<string, Group>> = {
   policy: {
+    module: "policy",
     summary: "check, test, and explain the policy a tool call is held to",
     load: () => import("./policy/cli.ts"),
   },
   journal: {
+    module: "journal",
     summary: "verify, read, and export the record of what was done",
     load: () => import("./journal/cli.ts"),
   },
   data: {
+    module: "market",
     summary: "fetch, verify, and inspect market data",
     load: () => import("./market/cli.ts"),
   },
   venue: {
+    module: "venue",
     summary: "run the simulated exchange",
     load: () => import("./venue/cli.ts"),
   },
