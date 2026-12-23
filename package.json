@@ -1,13 +1,16 @@
 {
   "name": "@mrnirmata/gauntlet",
   "version": "0.3.0",
-  "description": "Adversarial checks for the code that turns model output into a tool call.",
+  "description": "Attacks the code that turns model output into an action, holds it to a policy, and keeps a record that can be checked.",
   "keywords": [
-    "tool-call",
-    "llm",
     "agents",
+    "benchmark",
+    "evals",
+    "llm",
+    "mcp",
+    "policy",
     "security",
-    "benchmark"
+    "tool-call"
   ],
   "license": "MIT",
   "author": "MrNirmata",
