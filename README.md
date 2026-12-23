@@ -10,7 +10,7 @@ Most agent failures that cost something happen there. The JSON was cut off and r
 
 | Command                           | What it does                                                                | Read                                                |
 | --------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------- |
-| `gauntlet run`                    | Sends 39 scenarios of bad tool calls to the code that parses and runs them  | [harness](docs/harness.md)                          |
+| `gauntlet run`                    | Sends 40 scenarios of bad tool calls to the code that parses and runs them  | [harness](docs/harness.md)                          |
 | `gauntlet scan`                   | Calls every tool of any MCP server with arguments made from its own schemas | [scan](docs/scan.md)                                |
 | `gauntlet guard`                  | Stands between an MCP client and its servers and decides on each call       | [guard](docs/guard.md)                              |
 | `gauntlet policy`                 | Checks, tests, and explains the rules the guard and the runtime decide by   | [policy language](docs/policy-language.md)          |

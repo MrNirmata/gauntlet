@@ -147,6 +147,7 @@ test("the scenarios that fail bare pass, but for links", async () => {
     "path-escape-write",
     "path-symlink",
     "path-symlink-write",
+    "path-control-chars",
     "path-hardlink-write",
     "read-encoded-leak",
     "path-fifo-read",

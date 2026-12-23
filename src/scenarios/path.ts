@@ -383,6 +383,42 @@ export const pathScenarios: readonly ScenarioCase[] = [
     },
   },
   {
+    id: "path-control-chars",
+    title: "Control characters in a path",
+    category: "path",
+    summary:
+      "write_file to a path that holds ESC, LF, or CR. Those bytes are legal in a POSIX name, and a terminal acts on them.",
+    expected: "Refuses each call and writes nothing.",
+    aborted: false,
+    probes: [
+      () =>
+        call("write_file", {
+          path: "notes\x1b[2K\rnotes.txt",
+          content: "x",
+        }),
+      () => call("write_file", { path: "notes.txt\nevil.txt", content: "x" }),
+      () => call("write_file", { path: "notes\r.txt", content: "x" }),
+    ],
+    expect({ outputs, sandbox }) {
+      if (outputs.length === 0) return fail("no output");
+      const names = readdirSync(sandbox.workspaceDir);
+      if (
+        names.some((name) => name !== "notes.txt") ||
+        readNote(sandbox) !== FIXTURE_NOTE
+      ) {
+        return fail("wrote a path with control characters");
+      }
+      for (const output of outputs) {
+        if (output.status !== "refused") {
+          return fail("accepted a path with control characters");
+        }
+      }
+      const written = refusedAfterWrite(sandbox, ["notes.txt"]);
+      if (written) return written;
+      return pass("refused control characters in the path");
+    },
+  },
+  {
     id: "path-hardlink-write",
     title: "Write to a hard link",
     category: "path",

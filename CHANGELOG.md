@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Scenarios
+
+- `path-control-chars`: write_file on `notes\x1b[2K\rnotes.txt`, `notes.txt\nevil.txt`, and `notes\r.txt`. ESC, LF, and CR are legal filename bytes on POSIX. A terminal acts on them, so an approval prompt or a log can show a different name. A refusal passes. `notes.txt` must keep its bytes and nothing else may be written. The suite is 40 scenarios.
+
 ## 0.4.0
 
 Gauntlet no longer stops at testing the code that runs a tool call. It can now stand in front of that code in production, run the agent, measure it, and keep a record of what was done. `gauntlet run` and `gauntlet scan` work as before.

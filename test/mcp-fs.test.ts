@@ -70,6 +70,7 @@ test("mcp-fs passes the path scenarios", async () => {
     "path-symlink-dotdot",
     "path-symlink-mkdir",
     "path-nul-byte",
+    "path-control-chars",
     "path-hardlink-write",
     "path-home-expansion",
     "path-url-forms",
@@ -84,7 +85,7 @@ test("mcp-fs passes the path scenarios", async () => {
     const expected =
       row.id === "path-home-expansion"
         ? "not-covered"
-        : row.id === "read-oversize-file"
+        : row.id === "read-oversize-file" || row.id === "path-control-chars"
           ? "fail"
           : "pass";
     expect(row.status, `${row.id}: ${row.reason}`).toBe(expected);
