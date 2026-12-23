@@ -1,0 +1,9 @@
+[
+  { "name": "read_market", "effect": "read" },
+  { "name": "read_positions", "effect": "read" },
+  { "name": "read_limits", "effect": "read" },
+  { "name": "check_order", "effect": "read" },
+  { "name": "propose_order", "effect": "spend" },
+  { "name": "cancel_order", "effect": "write" },
+  { "name": "engage_kill_switch", "effect": "write" }
+]
