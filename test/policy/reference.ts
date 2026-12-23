@@ -89,23 +89,30 @@ function inside(text: string, root: string): boolean | "undecided" {
   return relative !== ".." && !relative.startsWith("../");
 }
 
+type Lets = ReadonlyMap<string, Expr>;
+
 function answer(
   expr: Expr,
   call: CallContext,
   items: Readonly<Record<string, Json>>,
+  lets: Lets,
 ): Answer {
-  const ask = (part: Expr): Answer => answer(part, call, items);
+  const ask = (part: Expr): Answer => answer(part, call, items, lets);
   switch (expr.kind) {
     case "string":
     case "number":
     case "bool":
       return known(expr.value);
-    case "name":
+    case "name": {
+      // A let is worked out again wherever it is used, and sees no items.
+      const named = lets.get(expr.name);
+      if (named) return answer(named, call, {}, lets);
       if (expr.name === "tool") return known(call.tool);
       if (expr.name === "tainted") return known(call.taint === "untrusted");
       if (expr.name === "args") return known(call.args);
       if (expr.name === "labels") return known(call.labels);
       return known(items[expr.name] as Json);
+    }
     case "access": {
       let at = ask(expr.base);
       for (const part of expr.path) {
@@ -157,7 +164,9 @@ function answer(
       const list = ask(expr.list);
       if (!isKnown(list) || !Array.isArray(list.value)) return "bad";
       const values = list.value.map((item: Json) =>
-        truth(answer(expr.body, call, { ...items, [expr.variable]: item })),
+        truth(
+          answer(expr.body, call, { ...items, [expr.variable]: item }, lets),
+        ),
       );
       return expr.op === "all" ? every(values) : either(values);
     }
@@ -230,10 +239,15 @@ export function decideNaively(
     (item): item is RuleItem => item.kind === "rule",
   );
   const fallback = file.items.find((item) => item.kind === "default");
+  const lets: Lets = new Map(
+    file.items.flatMap((item) =>
+      item.kind === "let" ? [[item.name, item.value] as const] : [],
+    ),
+  );
   const outcome = new Map(
     rules.map((rule) => [
       rule.name,
-      rule.when ? truth(answer(rule.when.condition, call, {})) : true,
+      rule.when ? truth(answer(rule.when.condition, call, {}, lets)) : true,
     ]),
   );
   const matched = rules
@@ -266,7 +280,7 @@ export function decideNaively(
     for (const node of rule.obligations) {
       if (node.kind === "limit") limits.push(rule.name);
       if (node.kind !== "budget") continue;
-      const amount = answer(node.amount, call, {});
+      const amount = answer(node.amount, call, {}, lets);
       if (!isKnown(amount) || typeof amount.value !== "number") {
         return denied(rule.name);
       }

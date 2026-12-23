@@ -3,6 +3,12 @@ import { digest } from "../base/json.ts";
 import type { Expr } from "./ast.ts";
 import type { Program } from "./check.ts";
 
+// Goes up with every change after which some policy could decide some call
+// differently: a journal says which policy decided, and that has to include
+// how it was read. semantics.test.ts fails when the decisions move and this
+// does not.
+export const SEMANTICS = 2;
+
 // What the policy means, without what it is written like: no comments, no
 // positions, units worked out, variables by number, and only the lets that
 // are used, in the order they are met.
@@ -100,7 +106,7 @@ export function digestOf(program: Program): string {
     }),
   }));
   return digest({
-    version: 1,
+    semantics: SEMANTICS,
     name: program.name,
     default: {
       effect: program.fallback.effect,

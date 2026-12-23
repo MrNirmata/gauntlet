@@ -8,7 +8,7 @@ import { digestOf } from "./digest.ts";
 import { exprText, segmentsText } from "./format.ts";
 import { type CleanPath, pathWithin, readPath } from "./paths.ts";
 import type { CallContext, Effect, Obligation } from "./types.ts";
-import type { Unclear } from "./unsafe.ts";
+import { readCost, type Unclear } from "./unsafe.ts";
 import {
   type JsonKind,
   kindName,
@@ -43,6 +43,10 @@ export class Frame {
 }
 
 export type Eval = (frame: Frame) => Value;
+
+// Where in frame.items each quantifier around an expression keeps its item.
+type Scope = ReadonlyMap<string, number>;
+const NO_ITEMS: Scope = new Map();
 
 export type CompiledBudget = {
   readonly name: string;
@@ -144,11 +148,15 @@ function allOf<T>(
 class Compiler {
   readonly #program: Program;
   readonly #lets = new Map<string, Eval>();
+  // Every quantifier has a slot that nothing else writes. A let is worked out
+  // in the middle of whatever uses it first, and its quantifiers must not
+  // touch the items of the ones that are running.
+  #slots = 0;
 
   constructor(program: Program) {
     this.#program = program;
     for (const item of program.lets.values()) {
-      const value = this.#compile(item.value, []);
+      const value = this.#compile(item.value, NO_ITEMS);
       this.#lets.set(item.name, (frame) => {
         const known = frame.lets[item.index];
         if (known !== undefined) return known;
@@ -179,7 +187,7 @@ class Compiler {
           budgets.push({
             name: node.name.value,
             max: node.max.value,
-            amount: this.#compile(node.amount, []),
+            amount: this.#compile(node.amount, NO_ITEMS),
             text: textOf(node.amount),
           });
           break;
@@ -213,27 +221,22 @@ class Compiler {
       name: item.name,
       effect: item.effect.effect,
       ...(item.effect.reason ? { reason: item.effect.reason.value } : {}),
-      ...(condition ? { condition: this.#bool(condition, []) } : {}),
+      ...(condition ? { condition: this.#bool(condition, NO_ITEMS) } : {}),
       fixed,
       budgets,
       parts: parts.map((part) => ({
         text: textOf(part),
-        run: this.#bool(part, []),
+        run: this.#bool(part, NO_ITEMS),
       })),
     };
   }
 
-  #bool(
-    expr: Expr,
-    scope: readonly string[],
-  ): (frame: Frame) => boolean | Undecided {
+  #bool(expr: Expr, scope: Scope): (frame: Frame) => boolean | Undecided {
     const run = this.#compile(expr, scope);
     return (frame) => asBool(run(frame), expr);
   }
 
-  // scope holds the variables of the quantifiers around the expression,
-  // outermost first. Their values are in frame.items in the same order.
-  #compile(expr: Expr, scope: readonly string[]): Eval {
+  #compile(expr: Expr, scope: Scope): Eval {
     const run = this.#node(expr, scope);
     return (frame) => {
       frame.meter(1);
@@ -241,7 +244,7 @@ class Compiler {
     };
   }
 
-  #node(expr: Expr, scope: readonly string[]): Eval {
+  #node(expr: Expr, scope: Scope): Eval {
     switch (expr.kind) {
       case "string":
       case "number":
@@ -282,7 +285,9 @@ class Compiler {
           : this.#call(expr, scope);
       case "quantifier": {
         const list = this.#compile(expr.list, scope);
-        const inner = [...scope, expr.variable];
+        const slot = this.#slots;
+        this.#slots += 1;
+        const inner = new Map(scope).set(expr.variable, slot);
         const body = this.#bool(expr.body, inner);
         const combine = expr.op === "any" ? anyOf : allOf;
         return (frame) => {
@@ -290,7 +295,7 @@ class Compiler {
           if (items instanceof Undecided) return items;
           if (!Array.isArray(items)) return wrongKind(expr.list, items, "list");
           return combine(items as readonly Json[], (item) => {
-            frame.items[scope.length] = item;
+            frame.items[slot] = item;
             return body(frame);
           });
         };
@@ -333,9 +338,9 @@ class Compiler {
     }
   }
 
-  #name(name: string, scope: readonly string[]): Eval {
-    const slot = scope.indexOf(name);
-    if (slot !== -1) return (frame) => frame.items[slot] as Json;
+  #name(name: string, scope: Scope): Eval {
+    const slot = scope.get(name);
+    if (slot !== undefined) return (frame) => frame.items[slot] as Json;
     switch (name) {
       case "server":
       case "tool":
@@ -368,7 +373,7 @@ class Compiler {
     }
   }
 
-  #access(expr: AccessExpr, scope: readonly string[]): Eval {
+  #access(expr: AccessExpr, scope: Scope): Eval {
     const base = this.#compile(expr.base, scope);
     const steps = expr.path.map((segment, index) => {
       const before: Expr =
@@ -403,7 +408,7 @@ class Compiler {
     };
   }
 
-  #has(expr: AccessExpr, scope: readonly string[]): Eval {
+  #has(expr: AccessExpr, scope: Scope): Eval {
     const read = this.#compile(expr, scope);
     return (frame) => {
       const value = read(frame);
@@ -412,7 +417,7 @@ class Compiler {
     };
   }
 
-  #call(expr: Expr & { kind: "call" }, scope: readonly string[]): Eval {
+  #call(expr: Expr & { kind: "call" }, scope: Scope): Eval {
     const builtin = BUILTINS.get(expr.name);
     invariant(builtin, `${expr.name} passed the checker undefined`);
     const args = expr.args.map((arg, index) => ({
@@ -443,10 +448,7 @@ class Compiler {
     };
   }
 
-  #number(
-    expr: Expr,
-    scope: readonly string[],
-  ): (frame: Frame) => number | Undecided {
+  #number(expr: Expr, scope: Scope): (frame: Frame) => number | Undecided {
     const run = this.#compile(expr, scope);
     return (frame) => {
       const value = run(frame);
@@ -455,10 +457,7 @@ class Compiler {
     };
   }
 
-  #string(
-    expr: Expr,
-    scope: readonly string[],
-  ): (frame: Frame) => string | Undecided {
+  #string(expr: Expr, scope: Scope): (frame: Frame) => string | Undecided {
     const run = this.#compile(expr, scope);
     return (frame) => {
       const value = run(frame);
@@ -467,7 +466,7 @@ class Compiler {
     };
   }
 
-  #arith(expr: Expr & { kind: "arith" }, scope: readonly string[]): Eval {
+  #arith(expr: Expr & { kind: "arith" }, scope: Scope): Eval {
     const left = this.#number(expr.left, scope);
     const right = this.#number(expr.right, scope);
     const { op } = expr;
@@ -484,7 +483,7 @@ class Compiler {
     };
   }
 
-  #compare(expr: CompareExpr, scope: readonly string[]): Eval {
+  #compare(expr: CompareExpr, scope: Scope): Eval {
     const { op } = expr;
     switch (op) {
       case "matches":
@@ -546,7 +545,7 @@ class Compiler {
     }
   }
 
-  #within(expr: CompareExpr, scope: readonly string[]): Eval {
+  #within(expr: CompareExpr, scope: Scope): Eval {
     const text = this.#string(expr.left, scope);
     const constant = this.#program.roots.get(expr);
     const roots = this.#compile(expr.right, scope);
@@ -559,6 +558,7 @@ class Compiler {
         if (typeof root !== "string") {
           return wrongKind(expr.right, root as Json, "string");
         }
+        frame.meter(readCost(root));
         const path = readPath(root);
         if (!path.ok) return unclearValue(expr.right, path);
         clean.push(path);
@@ -570,10 +570,11 @@ class Compiler {
       if (value instanceof Undecided) return value;
       const within = readRoots(frame);
       if (within instanceof Undecided) return within;
-      frame.meter(value.length * (1 + within.length));
+      frame.meter(readCost(value));
       const path = readPath(value);
       if (!path.ok) return unclearValue(expr.left, path);
       return anyOf(within, (root) => {
+        frame.meter(path.cost + root.cost);
         const inside = pathWithin(path, root, expr.ignoreCase);
         return typeof inside === "boolean"
           ? inside
@@ -607,6 +608,11 @@ function equal(
   }
   if (kind === "map") {
     return new Undecided("type", `${textOf(expr)} compares two maps`);
+  }
+  if (typeof a === "string" && typeof b === "string") {
+    // Strings of two lengths are told apart without reading them.
+    if (a.length !== b.length) return false;
+    meter(a.length);
   }
   if (!Array.isArray(a) || !Array.isArray(b)) return a === b;
   if (a.length !== b.length) return false;

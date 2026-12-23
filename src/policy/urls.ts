@@ -65,18 +65,13 @@ export function readHost(url: string): HostPart | Unclear {
   return { ok: true, host: host.host, port };
 }
 
-function readHostName(
-  text: string,
-): { readonly ok: true; readonly host: string } | Unclear {
-  if (text.startsWith("[")) {
-    const address = parseIpv6(text.slice(1, -1));
-    if (!address) return unclear("has an IPv6 address that does not parse");
-    const inner = mappedIpv4(address);
-    return {
-      ok: true,
-      host: inner === undefined ? formatIpv6(address) : formatIpv4(inner),
-    };
-  }
+type Name = { readonly ok: true; readonly name: string };
+
+// The one place where a host that is not in brackets gets its plain form:
+// ASCII, lower case, and without the dot that marks a full name. A second dot
+// is not dropped. Clients that trim every dot reach the host in front of
+// them, and others fail.
+function plainName(text: string): Name | Unclear {
   let name = text;
   // biome-ignore lint/suspicious/noControlCharactersInRegex: this is the ASCII range.
   if (!/^[\x00-\x7f]*$/.test(text)) {
@@ -89,14 +84,35 @@ function readHostName(
     }
     name = domainToASCII(text);
   }
-  name = name.toLowerCase().replace(/\.$/, "");
+  name = name.toLowerCase();
+  if (name.endsWith(".")) name = name.slice(0, -1);
   if (name === "") return unclear("has no host");
+  if (/^\.|\.\.|\.$/.test(name))
+    return unclear("has a host with an empty part");
   if (
     name.length > MAX_HOST_CHARS ||
     !/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(name)
   ) {
     return unclear("has characters in its host that a host does not have");
   }
+  return { ok: true, name };
+}
+
+function readHostName(
+  text: string,
+): { readonly ok: true; readonly host: string } | Unclear {
+  if (text.startsWith("[")) {
+    const address = parseIpv6(text.slice(1, -1));
+    if (!address) return unclear("has an IPv6 address that does not parse");
+    const inner = mappedIpv4(address);
+    return {
+      ok: true,
+      host: inner === undefined ? formatIpv6(address) : formatIpv4(inner),
+    };
+  }
+  const plain = plainName(text);
+  if (!plain.ok) return plain;
+  const { name } = plain;
   if (!endsInNumber(name)) return { ok: true, host: name };
   const [address, ...others] = ipv4Readings(name);
   if (address === undefined) {
@@ -294,24 +310,28 @@ export function isPrivateHost(host: string): boolean | Unclear {
     return unclear("is too long for a host");
   const hidden = hiddenCharacter(host);
   if (hidden) return unclear(`holds ${hidden}`);
-  const bare = /^\[(.*)\]$/.exec(host)?.[1] ?? host;
-  if (bare.includes(":") && !bare.includes("/")) {
+  const bracketed = /^\[(.*)\]$/.exec(host)?.[1];
+  const inner = bracketed ?? host;
+  if (inner.includes(":") && !inner.includes("/")) {
     // A zone names the interface, not another address.
-    const address = parseIpv6(bare.replace(/%.*$/, ""));
+    const address = parseIpv6(inner.replace(/%.*$/, ""));
     if (address) return isPrivateIpv6(address);
   }
-  if (/[/:@?#\\ ]/.test(bare)) {
+  if (bracketed !== undefined) {
+    return unclear("has brackets around something else than an IPv6 address");
+  }
+  if (/[/:@?#\\ ]/.test(host)) {
     return unclear("is not a host alone; take it from a URL with host(url)");
   }
-  const name = bare.toLowerCase().replace(/\.$/, "");
+  const plain = plainName(host);
+  if (!plain.ok) return plain;
+  const { name } = plain;
   if (endsInNumber(name)) {
     const readings = ipv4Readings(name);
     if (readings.length === 0) return unclear("is not an address");
     return readings.some(isPrivateIpv4);
   }
-  const read = readHostName(name);
-  if (!read.ok) return read;
   // A name without a dot is completed from the client's own search list.
-  if (!read.host.includes(".")) return true;
-  return PRIVATE_SUFFIXES.some((suffix) => read.host.endsWith(`.${suffix}`));
+  if (!name.includes(".")) return true;
+  return PRIVATE_SUFFIXES.some((suffix) => name.endsWith(`.${suffix}`));
 }

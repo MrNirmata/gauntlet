@@ -1,3 +1,4 @@
+import { BlockList, isIP } from "node:net";
 import { describe, expect, it } from "vitest";
 import { Prng } from "../../src/base/prng.ts";
 import { isPrivateHost, readHost, readScheme } from "../../src/policy/urls.ts";
@@ -75,6 +76,11 @@ describe("host", () => {
     ["a zone", "http://[fe80::1%25eth0]/"],
     ["a bad address", "http://[1::2::3]/"],
     ["an empty label", "http://a..com/"],
+    ["two dots after an address", "http://127.0.0.1../"],
+    ["two dots after a name", "http://localhost../"],
+    ["a dot in front", "http://.a.com/"],
+    ["only a dot", "http://./"],
+    ["an IPv4 address in brackets", "http://[127.0.0.1]/"],
   ])("is undecided with %s", (_, url) => {
     expect(host(url)).toBe("undecided");
   });
@@ -224,7 +230,143 @@ describe("is_private_host", () => {
     "",
     "local\u200bhost",
     "a b",
+    "127.0.0.1..",
+    "127.0.0.1...",
+    "0x7f.1..",
+    "2130706433..",
+    "localhost..",
+    "metadata.google.internal..",
+    "example.com..",
+    "a..b.com",
+    "127..0.0.1",
+    ".127.0.0.1",
+    ".example.com",
+    ".",
+    "..",
+    "::1.",
+    "[::1].",
+    "[127.0.0.1]",
+    "[8.8.8.8]",
+    "[example.com]",
+    "127.0.0.\uff11",
+    "127\u30020\u30020\u30021",
   ])("is undecided for %j", (name) => {
     expect(isPrivate(name)).toBe("undecided");
+  });
+
+  // What URL makes of a host, judged by address blocks that Node knows.
+  it("never calls a host public that URL takes to a private address", () => {
+    const blocks = new BlockList();
+    for (const [start, bits] of [
+      ["0.0.0.0", 8],
+      ["10.0.0.0", 8],
+      ["100.64.0.0", 10],
+      ["127.0.0.0", 8],
+      ["169.254.0.0", 16],
+      ["172.16.0.0", 12],
+      ["192.168.0.0", 16],
+    ] as const) {
+      blocks.addSubnet(start, bits, "ipv4");
+    }
+    blocks.addAddress("::", "ipv6");
+    blocks.addAddress("::1", "ipv6");
+    blocks.addSubnet("fc00::", 7, "ipv6");
+    blocks.addSubnet("fe80::", 10, "ipv6");
+    const leadsInside = (text: string): boolean => {
+      let name: string;
+      try {
+        name = new URL(`http://${text}/`).hostname;
+      } catch {
+        return false;
+      }
+      // More than one dot is a host to nobody, and a private one to a client
+      // that trims them.
+      const bare = name.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+      if (bare === "localhost") return true;
+      const family = isIP(bare);
+      return family !== 0 && blocks.check(bare, family === 4 ? "ipv4" : "ipv6");
+    };
+    const numbers = [
+      ...["0", "1", "7", "10", "127", "168", "169", "172", "192", "254"],
+      ...[
+        "0x7f",
+        "0X7F",
+        "0177",
+        "012",
+        "0xa",
+        "00",
+        "0x",
+        "256",
+        "2130706433",
+      ],
+      ...["0x7f000001", "017700000001", "3232235521", "16", "8", "08"],
+    ];
+    const joins = [".", ".", ".", ".", "..", "", "\u3002", "\uff0e", "\uff61"];
+    const ends = [
+      "",
+      "",
+      "",
+      ".",
+      "..",
+      "...",
+      "\u3002",
+      ".\u3002",
+      "%2e",
+      "\u00ad",
+    ];
+    const groups = [
+      "0",
+      "0",
+      "1",
+      "ffff",
+      "7f00",
+      "a9fe",
+      "fe80",
+      "fd00",
+      "2001",
+    ];
+    const whole = [
+      "localhost",
+      "LOCALHOST",
+      "loc\u00adalhost",
+      "\u24db\u24deocalhost",
+    ];
+    const digits = (prng: Prng, text: string): string =>
+      prng.chance(0.05)
+        ? text.replace(/\d/, (digit) =>
+            String.fromCodePoint(0xff10 + Number(digit)),
+          )
+        : text;
+    let inside = 0;
+    let judged = 0;
+    for (let seed = 0; seed < 100_000; seed += 1) {
+      const prng = new Prng(`host/${seed}`);
+      let text: string;
+      const form = prng.int(10);
+      if (form < 7) {
+        const parts = Array.from({ length: 1 + prng.int(5) }, () =>
+          digits(prng, prng.pick(numbers)),
+        );
+        text = parts.reduce((sum, part) => sum + prng.pick(joins) + part);
+      } else if (form < 9) {
+        const half = (most: number): string =>
+          Array.from({ length: prng.int(most) }, () => prng.pick(groups)).join(
+            ":",
+          );
+        const tail = prng.pick(["", "", ":127.0.0.1", ":10.0.0.1"]);
+        text = `[${half(5)}::${half(3)}${tail}]`;
+      } else text = prng.pick(whole);
+      text += prng.pick(ends);
+      if (!leadsInside(text)) continue;
+      inside += 1;
+      const where = `seed ${seed}: ${text}`;
+      const direct = isPrivate(text);
+      expect(direct, where).not.toBe(false);
+      const read = readHost(`http://${text}/`);
+      if (read.ok) expect(isPrivate(read.host), where).toBe(true);
+      if (direct === true) judged += 1;
+    }
+    expect(inside).toBeGreaterThan(10_000);
+    expect(judged).toBeGreaterThan(5000);
   });
 });

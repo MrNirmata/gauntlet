@@ -7,6 +7,18 @@ export function unclear(why: string): Unclear {
   return { ok: false, why };
 }
 
+// Taking a short text apart costs far more than its length says.
+const READ_STEPS = 64;
+// Unicode tables are slow next to the plain comparisons that ASCII needs.
+const WIDE_STEPS = 16;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: this is the ASCII range.
+const ASCII = /^[\x00-\x7f]*$/;
+
+// The steps a helper charges for reading a text.
+export function readCost(text: string): number {
+  return READ_STEPS + text.length * (ASCII.test(text) ? 1 : WIDE_STEPS);
+}
+
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const HIDDEN =
   /[\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}\u2800]|[^\P{Zs} ]/u;

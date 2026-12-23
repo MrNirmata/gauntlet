@@ -36,6 +36,8 @@ export type Meter = (steps: number) => void;
 export type Match = { readonly start: number; readonly end: number };
 
 export type Matcher = {
+  // In instructions.
+  readonly size: number;
   // Anywhere in the text, unless the pattern says otherwise.
   test(text: string, meter?: Meter): boolean;
   // The leftmost match at or after from. Among those that start there, the
@@ -46,6 +48,12 @@ export type Matcher = {
 };
 
 export const MAX_INSTRUCTIONS = 4096;
+// How many parts building may go through. Parts that match nothing give no
+// instructions, so the count of those does not bound the work. The deepest
+// groups around the largest pattern come to a quarter of this.
+const MAX_VISITS = 1_048_576;
+// Starting on a text costs this much, also when the text is empty.
+const TEST_STEPS = 16;
 
 const OP = { char: 0, split: 1, jump: 2, assert: 3, match: 4 } as const;
 
@@ -97,13 +105,15 @@ function inRanges(ranges: readonly Range[], point: number): boolean {
 
 export function buildMatcher(pattern: Pattern, ignoreCase: boolean): Matcher {
   const code: Instruction[] = [];
+  let visits = 0;
+  const tooLarge = (): never => {
+    throw new GauntletError(
+      "limit-exceeded",
+      `the pattern is too large: its repeats spell out to more than ${MAX_INSTRUCTIONS} steps`,
+    );
+  };
   const emit = (instruction: Instruction): number => {
-    if (code.length >= MAX_INSTRUCTIONS) {
-      throw new GauntletError(
-        "limit-exceeded",
-        `the pattern is too large: its repeats spell out to more than ${MAX_INSTRUCTIONS} steps`,
-      );
-    }
+    if (code.length >= MAX_INSTRUCTIONS) tooLarge();
     code.push(instruction);
     return code.length - 1;
   };
@@ -121,6 +131,8 @@ export function buildMatcher(pattern: Pattern, ignoreCase: boolean): Matcher {
     };
   };
   const build = (node: Pattern): void => {
+    visits += 1;
+    if (visits > MAX_VISITS) tooLarge();
     switch (node.kind) {
       case "set":
         emit({ op: OP.char, set: node.set });
@@ -149,7 +161,12 @@ export function buildMatcher(pattern: Pattern, ignoreCase: boolean): Matcher {
         return;
       }
       case "repeat": {
-        for (let count = 0; count < node.min; count += 1) build(node.item);
+        for (let count = 0; count < node.min; count += 1) {
+          const before = code.length;
+          build(node.item);
+          // Nothing once is nothing a thousand times.
+          if (code.length === before) break;
+        }
         if (node.max === Number.POSITIVE_INFINITY) {
           const loop = split(node.greedy);
           build(node.item);
@@ -168,11 +185,30 @@ export function buildMatcher(pattern: Pattern, ignoreCase: boolean): Matcher {
   };
   build(pattern);
   emit({ op: OP.match });
+  // Made once and used again: for a short text, making them is most of the
+  // work, and no step would count it.
+  let state: State | undefined;
+  const start = (): State => {
+    if (
+      state === undefined ||
+      Math.max(state.current.round, state.next.round) > LAST_ROUND
+    ) {
+      state = {
+        current: threads(code.length),
+        next: threads(code.length),
+        stack: [],
+      };
+    }
+    return state;
+  };
   return {
-    test: (text, meter) =>
-      run(code, ignoreCase, text, 0, true, meter) !== undefined,
+    size: code.length,
+    test(text, meter) {
+      meter?.(TEST_STEPS);
+      return run(code, start(), ignoreCase, text, 0, true, meter) !== undefined;
+    },
     find: (text, from, meter) =>
-      run(code, ignoreCase, text, from, false, meter),
+      run(code, start(), ignoreCase, text, from, false, meter),
   };
 }
 
@@ -183,6 +219,15 @@ type Threads = {
   round: number;
   count: number;
 };
+
+type State = {
+  readonly current: Threads;
+  readonly next: Threads;
+  readonly stack: number[];
+};
+
+// A run takes one round for each character, and no text is this long.
+const LAST_ROUND = 2 ** 30;
 
 function threads(size: number): Threads {
   return {
@@ -196,16 +241,21 @@ function threads(size: number): Threads {
 
 function run(
   code: readonly Instruction[],
+  state: State,
   ignoreCase: boolean,
   text: string,
   from: number,
   anyMatch: boolean,
   meter: Meter | undefined,
 ): Match | undefined {
-  let current = threads(code.length);
-  let next = threads(code.length);
-  current.round = 1;
-  const stack: number[] = [];
+  let { current, next } = state;
+  const { stack } = state;
+  // The run before may have been stopped anywhere.
+  const round = Math.max(current.round, next.round) + 1;
+  current.round = round;
+  next.round = round;
+  current.count = 0;
+  stack.length = 0;
   let work = 0;
 
   // Follows every step that reads nothing, preferred ones first.

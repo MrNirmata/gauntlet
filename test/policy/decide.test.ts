@@ -87,6 +87,48 @@ describe("against a second implementation", () => {
   });
 });
 
+describe("a let that holds a quantifier", () => {
+  const LETS = `
+let wild = any(j in args.modes, j == "x")
+let deep = all(k in args.modes, any(m in args.modes, m == k) and (wild or k != "y"))
+let deeper = any(n in args.modes, deep and n == "x")`;
+  const args = { list: ["a", "b"], modes: ["x", "z"] };
+
+  // The item is the second operand, so the let runs before it is read.
+  it.each([
+    ['any(i in args.list, wild and i == "a")', "allow"],
+    ['any(i in args.list, wild and i == "b")', "allow"],
+    ['any(i in args.list, wild and i == "x")', "deny"],
+    ['all(i in args.list, wild and i in ["a", "b"])', "allow"],
+    ['any(i in args.list, deep and i == "a")', "allow"],
+    ['any(i in args.list, deeper and i == "a")', "allow"],
+    ['any(i in args.list, deeper and i in ["x", "z"])', "deny"],
+    [
+      'any(i in args.list, any(h in args.list, deeper and h == "a" and i == "b"))',
+      "allow",
+    ],
+  ])("leaves the item of %s alone", (condition, effect) => {
+    const rule = `rule r { when ${condition} allow }`;
+    expect(compilePolicy(LETS + rule).evaluate(call(args)).effect).toBe(effect);
+    // The same when the let has been worked out before.
+    const first = `rule first { when wild and deep and deeper and tool == "" deny }`;
+    const warm = compilePolicy(LETS + first + rule);
+    expect(warm.evaluate(call(args)).effect).toBe(effect);
+  });
+
+  it("does not let a denied item through", () => {
+    const policy = compilePolicy(`
+let wild = any(j in args.modes, j == "safe")
+rule no-key { when any(p in args.paths, wild and p == "/key") deny }
+default allow`);
+    const context = call({ paths: ["/key"], modes: ["safe"] });
+    expect(policy.evaluate(context)).toMatchObject({
+      effect: "deny",
+      rule: "no-key",
+    });
+  });
+});
+
 function strictEnough(strict: Decision, loose: Decision): string | undefined {
   if (LEVEL[strict.effect] < LEVEL[loose.effect]) return "effect";
   if (strict.effect === "deny") return undefined;

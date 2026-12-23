@@ -1,8 +1,8 @@
-import type { Json } from "../base/json.ts";
+import { isRecord, type Json } from "../base/json.ts";
 import { foldCase, type Meter } from "./automaton.ts";
 import { pathText, readPath } from "./paths.ts";
 import { readCommand } from "./shell.ts";
-import { type Unclear, unclear } from "./unsafe.ts";
+import { readCost, type Unclear, unclear } from "./unsafe.ts";
 import { isPrivateHost, readHost, readScheme } from "./urls.ts";
 import {
   BOOL,
@@ -26,13 +26,14 @@ export type Builtin = {
 };
 
 const TEXT: readonly JsonKind[] = ["string"];
-// Taking a short URL or command apart costs far more than its length says.
-const READ_STEPS = 64;
+// The shell reader goes character by character and builds each word.
+const SHELL_WEIGHT = 4;
 
 function textual(
   name: string,
   result: Type,
   read: (text: string) => Json | Unclear,
+  weight = 1,
 ): Builtin {
   return {
     name,
@@ -40,10 +41,26 @@ function textual(
     result,
     run([text], meter) {
       const subject = String(text);
-      meter(READ_STEPS + subject.length);
+      meter(weight * readCost(subject));
       return read(subject);
     },
   };
+}
+
+// Before the value is written out, so that a large one stops here.
+function chargeJson(value: Json, meter: Meter): void {
+  if (typeof value === "string") meter(1 + value.length);
+  else if (Array.isArray(value)) {
+    meter(1);
+    for (const item of value as readonly Json[]) chargeJson(item, meter);
+  } else if (isRecord(value)) {
+    const fields = Object.entries(value);
+    meter(1 + fields.length);
+    for (const [key, item] of fields) {
+      meter(key.length);
+      chargeJson(item as Json, meter);
+    }
+  } else meter(1);
 }
 
 const LIST: readonly Builtin[] = [
@@ -52,9 +69,9 @@ const LIST: readonly Builtin[] = [
     params: [JSON_KINDS],
     result: { kind: "size" },
     run([value], meter) {
+      chargeJson(value ?? null, meter);
       const text =
         typeof value === "string" ? value : JSON.stringify(value ?? null);
-      meter(text.length);
       return Buffer.byteLength(text, "utf8");
     },
   },
@@ -62,10 +79,11 @@ const LIST: readonly Builtin[] = [
     name: "count",
     params: [["list", "map"]],
     result: { kind: "number" },
-    run([value]) {
-      return Array.isArray(value)
-        ? value.length
-        : Object.keys(value as object).length;
+    run([value], meter) {
+      if (Array.isArray(value)) return value.length;
+      const { length } = Object.keys(value as object);
+      meter(length);
+      return length;
     },
   },
   {
@@ -94,16 +112,20 @@ const LIST: readonly Builtin[] = [
     alike: true,
     result: BOOL,
     run([value, prefix], meter) {
-      if (typeof value === "string") return value.startsWith(String(prefix));
+      if (typeof value === "string") {
+        const start = String(prefix);
+        meter(Math.min(value.length, start.length));
+        return value.startsWith(start);
+      }
       const items = value as readonly Json[];
       const wanted = prefix as readonly Json[];
-      meter(wanted.length);
       for (const [index, item] of wanted.entries()) {
         const other = items[index];
         if (other === undefined) return false;
         if (typeof item !== "string" || typeof other !== "string") {
           return unclear("is not a list of strings");
         }
+        meter(1 + Math.min(item.length, other.length));
         if (item !== other) return false;
       }
       return true;
@@ -127,11 +149,16 @@ const LIST: readonly Builtin[] = [
     return read.port ?? unclear("names no port");
   }),
   textual("is_private_host", BOOL, isPrivateHost),
-  textual("command_words", { kind: "list", item: STRING }, (text) => {
-    const command = readCommand(text);
-    return command.ok ? command.words : command;
-  }),
-  textual("plain_command", BOOL, (text) => readCommand(text).ok),
+  textual(
+    "command_words",
+    { kind: "list", item: STRING },
+    (text) => {
+      const command = readCommand(text);
+      return command.ok ? command.words : command;
+    },
+    SHELL_WEIGHT,
+  ),
+  textual("plain_command", BOOL, (text) => readCommand(text).ok, SHELL_WEIGHT),
 ];
 
 export const BUILTINS: ReadonlyMap<string, Builtin> = new Map(

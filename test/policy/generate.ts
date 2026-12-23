@@ -346,13 +346,21 @@ export const REGEXES = [
 ];
 const ROOTS = ["/srv", "/srv/work", "/"];
 
+type Lets = Readonly<Record<Want, readonly string[]>>;
+const NO_LETS: Lets = { bool: [], number: [], string: [], list: [] };
+
 export function typedExpr(
   prng: Prng,
   want: Want,
   depth: number,
   items: readonly string[] = [],
+  lets: Lets = NO_LETS,
 ): Expr {
-  const make = (kind: Want): Expr => typedExpr(prng, kind, depth - 1, items);
+  if (lets[want].length > 0 && prng.chance(0.25)) {
+    return { kind: "name", name: prng.pick(lets[want]), span };
+  }
+  const make = (kind: Want): Expr =>
+    typedExpr(prng, kind, depth - 1, items, lets);
   const compare = (
     op: (Expr & { kind: "compare" })["op"],
     left: Expr,
@@ -455,21 +463,75 @@ export function typedExpr(
           };
       return compare(op, make("string"), right);
     }
-    default: {
-      const variable = `i${items.length}`;
-      return {
-        kind: "quantifier",
-        op: prng.pick(["any", "all"]),
-        variable,
-        list: make("list"),
-        body: typedExpr(prng, "bool", depth - 1, [...items, variable]),
-        span,
-      };
-    }
+    default:
+      return quantifier(prng, depth, items, lets);
   }
 }
 
+// Half of the time the body asks a let first and its own item after it. A let
+// that disturbs the quantifier it is used in then gives another answer.
+function quantifier(
+  prng: Prng,
+  depth: number,
+  items: readonly string[],
+  lets: Lets,
+): Expr {
+  const variable = `i${items.length}`;
+  const inner = [...items, variable];
+  const free = typedExpr(prng, "bool", depth - 1, inner, lets);
+  const own: Expr = {
+    kind: "compare",
+    op: prng.pick(["==", "!="]),
+    left: { kind: "name", name: prng.pick(inner), span },
+    right: literal(prng.pick(STRINGS)),
+    ignoreCase: false,
+    span,
+  };
+  const body: Expr =
+    lets.bool.length > 0 && prng.chance(0.5)
+      ? {
+          kind: "logic",
+          op: prng.pick(["and", "or"]),
+          items: [{ kind: "name", name: prng.pick(lets.bool), span }, own],
+          span,
+        }
+      : free;
+  return {
+    kind: "quantifier",
+    op: prng.pick(["any", "all"]),
+    variable,
+    list: typedExpr(prng, "list", depth - 1, items, lets),
+    body,
+    span,
+  };
+}
+
+// Each let may use the ones before it, and most of them hold a quantifier.
+function someLets(prng: Prng): { readonly lets: Lets; readonly items: Item[] } {
+  let lets = NO_LETS;
+  const items: Item[] = [];
+  for (let index = prng.int(5); index > 0; index -= 1) {
+    const kind = prng.pick<Want>([
+      "bool",
+      "bool",
+      "bool",
+      "number",
+      "string",
+      "list",
+    ]);
+    const name = `v${items.length}`;
+    const value =
+      kind === "bool" && prng.chance(0.8)
+        ? quantifier(prng, 2, [], lets)
+        : typedExpr(prng, kind, 2, [], lets);
+    items.push({ kind: "let", name, nameSpan: span, value, span, trivia });
+    lets = { ...lets, [kind]: [...lets[kind], name] };
+  }
+  return { lets, items };
+}
+
 export function typedFile(prng: Prng): PolicyFile {
+  const { lets, items } = someLets(prng);
   const rules = Array.from({ length: 1 + prng.int(5) }, (_, index): Item => {
     const effect = prng.pick(["allow", "allow", "ask", "deny"] as const);
     return {
@@ -479,7 +541,7 @@ export function typedFile(prng: Prng): PolicyFile {
       ...(prng.chance(0.95)
         ? {
             when: {
-              condition: typedExpr(prng, "bool", 1 + prng.int(3)),
+              condition: typedExpr(prng, "bool", 1 + prng.int(3), [], lets),
               span,
               trivia,
             },
@@ -503,7 +565,7 @@ export function typedFile(prng: Prng): PolicyFile {
                     {
                       kind: "budget" as const,
                       name: literal(prng.pick(["usd", "eur"])),
-                      amount: typedExpr(prng, "number", 1),
+                      amount: typedExpr(prng, "number", 1, [], lets),
                       max: {
                         kind: "number" as const,
                         value: 5 + index,
@@ -523,7 +585,11 @@ export function typedFile(prng: Prng): PolicyFile {
   });
   const fallback = prng.pick(["deny", "deny", "ask", "allow"] as const);
   return {
-    items: [...rules, { kind: "default", effect: fallback, span, trivia }],
+    items: [
+      ...items,
+      ...rules,
+      { kind: "default", effect: fallback, span, trivia },
+    ],
     dangling: [],
   };
 }

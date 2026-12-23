@@ -112,7 +112,7 @@ A character that does not show, such as a zero-width space, is an error in a str
 
 Fields are `args.path`, `args["odd name"]`, and `args.items[0]`.
 
-`let` names an expression. A let may use the lets above it, and cannot take the name of a variable. A name may hold hyphens, so a subtraction needs spaces: `a - b`.
+`let` names an expression. A let may use the lets above it, and cannot take the name of a variable. It has one value for the whole call, wherever it is used, and does not see the items of an `any` or `all` around its use. A name may hold hyphens, so a subtraction needs spaces: `a - b`.
 
 ## Operators
 
@@ -174,7 +174,7 @@ A glob sees the text as it stands. `/srv/work/**` matches `/srv/work/../../etc/p
 
 The notation is that of JavaScript with the `u` flag, without lookaround, references back to a group, named groups, and `\p{...}`. A pattern that uses one is an error. The match may be anywhere, so anchor the pattern with `^` and `$` to describe the whole string.
 
-Both notations run on one matcher that follows every possible match at once. The time grows with the length of the text times the size of the pattern, and nothing backtracks. A pattern has at most 4,096 characters, a counted repeat goes to 1,000, and a compiled pattern has at most 4,096 instructions.
+Both notations run on one matcher that follows every possible match at once. The time grows with the length of the text times the size of the pattern, and nothing backtracks. A pattern has at most 4,096 characters, a counted repeat goes to 1,000, and a compiled pattern has at most 4,096 instructions. All patterns of a policy together have at most 262,144.
 
 ## Functions
 
@@ -199,7 +199,7 @@ Both notations run on one matcher that follows every possible match at once. The
 
 `host` gives the name in lower case, in punycode, and without a dot at the end. It leaves out the user part, so `https://good.test@evil.test/` is on `evil.test`. IPv4 addresses in hex, as one number, or with fewer than four parts come out in the usual form. An IPv4 address mapped into IPv6 comes out as the IPv4 address.
 
-A URL is undecided when clients read it differently: with a space, a backslash, or a hidden character, without `//`, with two `@`, with an `@` after `?` or `#`, with an IPv4 part that starts with 0, or with a host that normalises to another one.
+A URL is undecided when clients read it differently: with a space, a backslash, or a hidden character, without `//`, with two `@`, with an `@` after `?` or `#`, with an IPv4 part that starts with 0, with an empty part in the host as in `127.0.0.1..`, or with a host that normalises to another one. `is_private_host` is undecided for such a host too.
 
 ### is_private_host
 
@@ -255,11 +255,11 @@ The amount of a budget is worked out for each call. If it is undecided, not a nu
 
 ## Digest
 
-Each decision carries the digest of the policy that made it. It is the SHA-256 of the compiled policy as canonical JSON, with includes merged in. Layout, comments, tests, names of lets, unused lets, and the unit a duration or size is written in do not change it. Anything that can change a decision does, and so do the names of the policy and the rules, and the reasons.
+Each decision carries the digest of the policy that made it. It is the SHA-256 of the compiled policy as canonical JSON, with includes merged in. Layout, comments, tests, names of lets, unused lets, and the unit a duration or size is written in do not change it. Anything that can change a decision does, and so do the names of the policy and the rules, and the reasons. The digest also has a number for the semantics of the language, so a release that reads some policy differently gives every policy a new digest.
 
 ## Limits
 
-A call gets 5,000,000 steps. A step is about one operator, one character read, or one pattern instruction. The count depends only on the policy and the call. When the steps run out, the call is denied, also when a rule before that would have allowed it. Nine conditions written to burn steps, with arguments of up to 10,000,000 characters, each ended within 45 ms on an Apple M5 with Node 25.9. On the same machine the policies in `examples/policies` took 0.5 to 21 microseconds for a call with a short path or URL.
+A call gets 5,000,000 steps. A step is about one operator, one character read, or one pattern instruction. What takes longer costs more: a path, URL, or command starts at 64 steps, and text outside ASCII costs 16 steps a character in the functions that read it. The count depends only on the policy and the call. When the steps run out, the call is denied, also when a rule before that would have allowed it. Eighteen conditions written to burn steps, with arguments of up to 10,000,000 characters in one string, each ended within 160 ms on an Apple M5 with Node 25.9, in two runs on a machine that was busy with other work. On the same machine the policies in `examples/policies` took 0.5 to 21 microseconds for a call with a short path or URL.
 
 A policy file has at most 1,048,576 characters, and expressions nest at most 64 deep.
 

@@ -58,6 +58,9 @@ const ORDERED: readonly Type["kind"][] = ["number", "duration", "size", "time"];
 type Scope = ReadonlyMap<string, Type>;
 export const NO_SCOPE: Scope = new Map();
 const MAX_TOTAL_DEPTH = 256;
+// Instructions in all patterns together. One pattern has its own limit, and a
+// file has room for tens of thousands of short ones that spell out to it.
+const MAX_PATTERN_SIZE = 262_144;
 
 // The value of an expression that is the same for every call, or undefined.
 export function constantOf(
@@ -113,6 +116,7 @@ export class Typing {
   // The file the expression at hand is in.
   protected file: SourceFile;
   readonly #later: ReadonlySet<string>;
+  #patternSize = 0;
 
   constructor(loaded: Loaded, report: Report) {
     this.loaded = loaded;
@@ -566,10 +570,23 @@ export class Typing {
     op: "matches" | "~",
     ignoreCase: boolean,
   ): Matcher | undefined {
+    // Said once. The policy does not load, so the rest need not be built.
+    if (this.#patternSize > MAX_PATTERN_SIZE) return undefined;
     try {
-      return op === "matches"
-        ? compileGlob(source, ignoreCase)
-        : compileRegex(source, ignoreCase);
+      const matcher =
+        op === "matches"
+          ? compileGlob(source, ignoreCase)
+          : compileRegex(source, ignoreCase);
+      this.#patternSize += matcher.size;
+      if (this.#patternSize > MAX_PATTERN_SIZE) {
+        this.error(
+          at.span,
+          "too-large",
+          "the patterns of the policy are too large together",
+          `they spell out to at most ${MAX_PATTERN_SIZE} steps`,
+        );
+      }
+      return matcher;
     } catch (error) {
       if (!isGauntletError(error)) throw error;
       this.error(at.span, "bad-pattern", `"${source}": ${messageOf(error)}`);

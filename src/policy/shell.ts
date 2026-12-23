@@ -53,7 +53,17 @@ export function readCommand(line: string): Command | Unclear {
   // The word so far has no quote in it. Quotes switch off keywords,
   // assignments, and comments.
   let bare = true;
+  // Only the first = of a word can set a variable. Looking back at the word
+  // for each one would take the square of its length.
+  let equals = false;
+  // The last character of the word, for the same reason.
+  let last = "";
   let index = 0;
+
+  const append = (text: string): void => {
+    word = (word ?? "") + text;
+    last = text.at(-1) ?? last;
+  };
 
   const finish = (): Unclear | undefined => {
     if (word === undefined) return undefined;
@@ -65,6 +75,8 @@ export function readCommand(line: string): Command | Unclear {
     words.push(word);
     word = undefined;
     bare = true;
+    equals = false;
+    last = "";
     return undefined;
   };
 
@@ -85,13 +97,14 @@ export function readCommand(line: string): Command | Unclear {
       if (char === "#") return unclear("has #, which starts a comment");
       if (char === "~") return unclear("has ~, which expands to a directory");
     }
-    if (char === "=" && word !== undefined && words.length === 0) {
+    if (char === "=" && word !== undefined && words.length === 0 && !equals) {
+      equals = true;
       if (bare && /^[A-Za-z_][A-Za-z0-9_]*\+?$/.test(word)) {
         return unclear("starts by setting a variable");
       }
     }
     // bash expands a tilde after = and : too, in some words.
-    if (char === "~" && /[=:]$/.test(word ?? "")) {
+    if (char === "~" && (last === "=" || last === ":")) {
       return unclear("has ~, which expands to a directory");
     }
     word ??= "";
@@ -101,7 +114,7 @@ export function readCommand(line: string): Command | Unclear {
       if (next === "\n" || next === "\r") {
         return unclear("has a line break, which ends a command");
       }
-      word += next;
+      append(next);
       bare = false;
       index += 2;
       continue;
@@ -109,7 +122,7 @@ export function readCommand(line: string): Command | Unclear {
     if (char === "'") {
       const close = line.indexOf("'", index + 1);
       if (close === -1) return unclear("has a quote that never closes");
-      word += line.slice(index + 1, close);
+      append(line.slice(index + 1, close));
       bare = false;
       index = close + 1;
       continue;
@@ -127,20 +140,20 @@ export function readCommand(line: string): Command | Unclear {
         }
         const next = line[index + 1];
         if (inner === "\\" && next !== undefined && '$`"\\'.includes(next)) {
-          word += next;
+          append(next);
           index += 2;
           continue;
         }
         if (inner === "\\" && next === "\n") {
           return unclear("has a line break, which ends a command");
         }
-        word += inner;
+        append(inner);
         index += 1;
       }
       index += 1;
       continue;
     }
-    word += char;
+    append(char);
     index += 1;
   }
   const stop = finish();

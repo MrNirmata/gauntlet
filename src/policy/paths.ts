@@ -1,5 +1,5 @@
 import { foldCase } from "./automaton.ts";
-import { hiddenCharacter, type Unclear, unclear } from "./unsafe.ts";
+import { hiddenCharacter, readCost, type Unclear, unclear } from "./unsafe.ts";
 
 // Paths are read as text. Nothing here touches the file system, so a symlink
 // inside a root that points out of it is for the tool to refuse.
@@ -9,6 +9,8 @@ export type CleanPath = {
   readonly absolute: boolean;
   // Without empty parts, ".", and "..".
   readonly parts: readonly string[];
+  // Steps to compare it with another path.
+  readonly cost: number;
 };
 
 const MAX_PATH_CHARS = 32_768;
@@ -56,7 +58,7 @@ export function readPath(text: string): CleanPath | Unclear {
     }
     parts.push(part);
   }
-  return { ok: true, absolute, parts };
+  return { ok: true, absolute, parts, cost: readCost(text) };
 }
 
 // Full-width dots and slashes and their relatives, which turn into the plain
