@@ -78,6 +78,8 @@ export class Catalog {
   readonly #loading = new Map<string, Promise<void>>();
   #tools: ReadonlyMap<string, CatalogTool> = new Map();
   #shown = "";
+  // The revision of the pins that #tools was made from.
+  #built = -1;
 
   constructor(options: CatalogOptions) {
     this.#options = options;
@@ -114,7 +116,7 @@ export class Catalog {
   // What the client calls. Servers that were not asked yet are asked now.
   async find(exposed: string): Promise<CatalogTool | undefined> {
     // It may have been approved in another process, or taken back.
-    if (await this.#options.pins.refresh()) this.#build();
+    await this.#options.pins.refresh();
     const found = this.#here(exposed);
     if (found && !found.blocked) return found;
     const missing = this.#options.servers.filter(
@@ -140,6 +142,7 @@ export class Catalog {
   }
 
   #here(exposed: string): CatalogTool | undefined {
+    if (this.#built !== this.#options.pins.revision) this.#build();
     const tool = this.#tools.get(exposed);
     return tool && this.#listed.has(tool.server) ? tool : undefined;
   }
@@ -214,7 +217,8 @@ export class Catalog {
   }
 
   #build(): void {
-    const { servers, logger, onChange } = this.#options;
+    const { servers, pins, logger, onChange } = this.#options;
+    this.#built = pins.revision;
     const tools = new Map<string, CatalogTool>();
     for (const server of servers) {
       for (const definition of this.#listed.get(server.name)?.tools ?? []) {
@@ -240,7 +244,7 @@ export class Catalog {
         server: tool.server,
         tool: tool.name,
         reason: tool.blocked,
-        lockFile: this.#options.pins.path,
+        lockFile: pins.path,
       });
     }
     const shown = this.all()

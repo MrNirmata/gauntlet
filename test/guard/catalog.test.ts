@@ -1,9 +1,15 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { systemClock } from "../../src/base/clock.ts";
 import type { JsonObject } from "../../src/base/json.ts";
+import { silentLogger } from "../../src/base/log.ts";
 import { Prng } from "../../src/base/prng.ts";
-import { effectOf } from "../../src/guard/catalog.ts";
+import {
+  Catalog,
+  type CatalogServer,
+  effectOf,
+} from "../../src/guard/catalog.ts";
 import { inspectTool } from "../../src/guard/inspect.ts";
 import {
   diffDefinitions,
@@ -71,6 +77,33 @@ describe("pins", () => {
     expect(textOf(await again.call("look", { path: "a" }))).toBe("did look");
     expect((await again.call("send", { to: "b" })).isError).toBe(true);
   });
+
+  test.each(["find", "current"] as const)(
+    "that were taken back count for %s, whoever read the file first",
+    async (way) => {
+      const file = path.join(tempDir(), "lock.json");
+      const pins = new PinStore(file, systemClock, new Prng(1));
+      const catalog = new Catalog({
+        servers: [
+          {
+            name: "shop",
+            config: { tools: {} },
+            list: async () => [tool("look", { path: string })],
+            generation: () => 1,
+          } as unknown as CatalogServer,
+        ],
+        ...{ pins, prefix: "never", logger: silentLogger },
+        onChange: () => {},
+      });
+      expect((await catalog.find("look"))?.blocked).toBeUndefined();
+      const other = new PinStore(file, systemClock, new Prng(2));
+      await other.record("shop", [], "person", ["look"]);
+      // As the load of another server does, before the next call.
+      expect(await pins.refresh()).toBe(true);
+      const found = await catalog[way]("look");
+      expect(found?.blocked).toContain("was not approved");
+    },
+  );
 
   test("do not take a tool with hidden characters on first use", async () => {
     const hidden = tool("look", {}, reads, {

@@ -63,7 +63,12 @@ export class CallLog {
         {
           session: this.#session.id,
           type: "tripped",
-          data: { call: this.id, tool },
+          data: {
+            call: this.id,
+            tool,
+            principal: this.#session.principal,
+            mode: this.#deps.config.mode,
+          },
         },
       ])
       .catch(() => {});

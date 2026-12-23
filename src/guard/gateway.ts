@@ -317,7 +317,9 @@ export class Gateway {
       this.logger.error("a planted secret was in an answer to a server", {
         session: session.id,
       });
-      const data = { call: "", tool: method };
+      const { principal } = session;
+      const { mode } = this.config;
+      const data = { call: "", tool: method, principal, mode };
       await this.ledger
         .write([{ session: session.id, type: "tripped", data }])
         .catch(() => {});

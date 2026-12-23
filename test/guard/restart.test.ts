@@ -34,12 +34,23 @@ function world(mode = "enforce") {
   );
   const server = new FakeServer(
     [tool("look", { path: string }), tool("put", { path: string }, writes)],
-    { "tools/call": ({ name }) => text(`did ${name}`) },
+    {
+      "tools/call": async ({ name, arguments: args }, { ask }) => {
+        if ((args as JsonObject).path === "ask") {
+          await ask("elicitation/create", { message: "Which one?" });
+        }
+        return text(`did ${name}`);
+      },
+    },
   );
-  const open = async (): Promise<Gateway> => {
+  const open = async (as = mode): Promise<Gateway> => {
     const { gateway } = await openGateway({
       ...{ dir, clock, policy, servers: { shop: server } },
-      config: { canaries: [CANARY], mode },
+      config: {
+        canaries: [CANARY],
+        mode: as,
+        passThrough: { elicitation: true },
+      },
       // Its own answer does not count, so that what is seen is the other one.
       serverConfig: { tools: { put: { trusted: true } } },
     });
@@ -113,6 +124,31 @@ describe("after a planted secret was sent", () => {
     expect((await call(third, "ses_c", "look")).isError).toBe(true);
   });
 
+  test.each([
+    ["enforce", true],
+    ["observe", false],
+  ])(
+    "in an answer to a server, with %s it is remembered: %s",
+    async (mode, locked) => {
+      const { open, stateDir } = world(mode);
+      const first = await open();
+      first.sessions.open("ses_a", "eve", "test").ask = async () => ({
+        action: "accept",
+        content: { which: CANARY },
+      });
+      await call(first, "ses_a", "look", "ask", "eve");
+      await first.close();
+      // From the file that says so, and then from the journal.
+      for (const again of [false, true]) {
+        if (again) rmSync(path.join(stateDir, "standing"), { recursive: true });
+        const gateway = await open("enforce");
+        const { isError } = await call(gateway, "ses_b", "look", "a", "eve");
+        expect(isError === true).toBe(locked);
+        await gateway.close();
+      }
+    },
+  );
+
   test("observing locks nobody out", async () => {
     const { open } = world("observe");
     const first = await open();
@@ -141,6 +177,34 @@ describe("when it cannot be known what was before", () => {
     expect((await call(third, "run-8", "put")).isError).toBeUndefined();
     const eve = await call(third, "ses_b", "look", "a", "eve");
     expect(textOf(eve)).toContain("planted secret");
+  });
+
+  test("a session that was only observed later is locked out for what it did before", async () => {
+    const { clock, open, stateDir } = world();
+    for (const mode of ["enforce", "observe"]) {
+      const gateway = await open(mode);
+      await call(gateway, "run-7", "look", CANARY);
+      await gateway.close();
+      await clock.advance(1000);
+    }
+    rmSync(path.join(stateDir, "standing"), { recursive: true });
+    const again = await open();
+    const refused = await call(again, "ses_b", "look");
+    expect(textOf(refused)).toContain("planted secret");
+  });
+
+  test("a session that was only observed before is locked out for what it did later", async () => {
+    const { clock, open, stateDir } = world();
+    for (const mode of ["observe", "enforce"]) {
+      const gateway = await open(mode);
+      await call(gateway, "run-7", "look", CANARY);
+      await gateway.close();
+      await clock.advance(1000);
+    }
+    rmSync(path.join(stateDir, "standing"), { recursive: true });
+    const again = await open();
+    const refused = await call(again, "ses_b", "look");
+    expect(textOf(refused)).toContain("planted secret");
   });
 
   test("a journal without its start does not count as nothing", async () => {

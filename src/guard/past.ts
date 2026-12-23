@@ -73,11 +73,10 @@ export async function standingBefore(
   reading: Reading,
 ): Promise<Earlier> {
   const tainted = new Set<string>();
-  const trips = new Map<string, number>();
+  const trips = new Map<string, Lockout>();
   const lifted = new Map<string, number>();
   const all = readState(stateDir, { ...reading, whole: true });
-  for await (const record of all) {
-    const { stream, type, data, ts } = record;
+  for await (const { stream, type, data, ts } of all) {
     if (!stream.startsWith("guard:")) continue;
     const fields = data as JsonObject;
     const session = stream.slice("guard:".length);
@@ -87,38 +86,26 @@ export async function standingBefore(
     ) {
       if (!CONNECTION.test(session)) tainted.add(session);
     }
-    if (type === "tripped") trips.set(keyOf(record), ts);
+    if (type !== "tripped" && type !== "lifted") continue;
+    const { principal, mode } = fields;
+    if (typeof principal !== "string") {
+      throw new GauntletError(
+        "corrupt",
+        `the journal says that somebody was locked out or let go on, and not who: ${stream}`,
+      );
+    }
+    // The last of each. The slots are read one after the other.
     if (type === "lifted") {
-      const principal = String(fields.principal);
       lifted.set(principal, Math.max(ts, lifted.get(principal) ?? ts));
+    } else if (mode !== "observe") {
+      const before = trips.get(principal);
+      if (!before || before.at < ts) {
+        trips.set(principal, { principal, session, at: ts });
+      }
     }
   }
-  const locked: Lockout[] = [];
-  if (trips.size === 0) return { tainted, locked };
-  // Whose sessions they were. Read apart, so that not every session there
-  // ever was is held in memory.
-  for await (const record of readState(stateDir, {
-    ...reading,
-    types: ["session"],
-  })) {
-    const at = trips.get(keyOf(record));
-    if (at === undefined) continue;
-    trips.delete(keyOf(record));
-    const { principal: name, mode } = record.data as JsonObject;
-    const principal = String(name);
-    if (mode === "observe" || at < (lifted.get(principal) ?? 0)) continue;
-    const session = record.stream.slice("guard:".length);
-    locked.push({ principal, session, at });
-  }
-  const [nameless] = trips.keys();
-  if (nameless === undefined) return { tainted, locked };
-  throw new GauntletError(
-    "corrupt",
-    `the journal says that a planted secret was sent, and not for whom: ${nameless}`,
+  const locked = [...trips.values()].filter(
+    ({ principal, at }) => at >= (lifted.get(principal) ?? at),
   );
-}
-
-// The same session can have parts in several slots.
-function keyOf(record: JournalRecord & { readonly slot: string }): string {
-  return `${record.slot} ${record.stream}`;
+  return { tainted, locked };
 }

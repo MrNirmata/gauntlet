@@ -97,6 +97,7 @@ export class PinStore {
   // Of the file as it was read last.
   #stamp: string | undefined;
   #recording = 0;
+  #revision = 0;
 
   constructor(lockPath: string, clock: Clock, prng: Prng) {
     this.path = lockPath;
@@ -113,7 +114,15 @@ export class PinStore {
     this.#content =
       stamp === undefined ? { version: 1, servers: {} } : await this.#read();
     this.#stamp = stamp;
+    this.#revision += 1;
     return true;
+  }
+
+  // Goes up whenever the content is another. Whoever keeps something that was
+  // made from it compares this, since any reader can be the one that finds the
+  // file changed.
+  get revision(): number {
+    return this.#revision;
   }
 
   // Whether the file is still the one that was read, for a check that cannot
@@ -198,6 +207,7 @@ export class PinStore {
       const servers = new Map(Object.entries(this.#content.servers));
       servers.set(server, { tools: sorted(pins) });
       this.#content = { version: 1, servers: sorted(servers) };
+      this.#revision += 1;
       await atomicWriteFile(
         this.path,
         `${JSON.stringify(this.#content, null, 2)}\n`,

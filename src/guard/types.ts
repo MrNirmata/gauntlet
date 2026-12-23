@@ -144,7 +144,13 @@ export type GuardRecords = {
   };
   // A canary was seen in an argument. Nothing runs for the principal of this
   // session any more.
-  readonly tripped: { readonly call: string; readonly tool: string };
+  readonly tripped: {
+    readonly call: string;
+    readonly tool: string;
+    readonly principal: string;
+    // Nobody is locked out by a gateway that observes.
+    readonly mode: GuardMode;
+  };
   // A person let the principal go on.
   readonly lifted: { readonly principal: string; readonly by: string };
 };
