@@ -106,15 +106,15 @@ A goal that is not reached in its bar is part of the next bar's expectation too,
 
 An agent gets a desk of its own, `desk:<name>` with its own account. A strategy and agents cannot share one.
 
-| Tool                 | What it does                                                              |
-| -------------------- | ------------------------------------------------------------------------- |
-| `read_market`        | Marks, best prices, their age, lots, and the smallest order.              |
-| `read_positions`     | Equity, positions, and orders without an answer.                          |
-| `read_limits`        | The limits of the gate and the state of the switch.                       |
-| `check_order`        | What the answer to an order would be. Nothing is placed.                  |
-| `propose_order`      | An order, through the policy and then the gate.                           |
-| `cancel_order`       | Cancels an order of the same agent.                                       |
-| `engage_kill_switch` | Stops all trading. No policy is asked, because anybody may stop the desk. |
+| Tool                 | What it does                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `read_market`        | Marks, best prices, their age, lots, and the smallest order.                                                                         |
+| `read_positions`     | Equity, positions, and orders without an answer.                                                                                     |
+| `read_limits`        | The limits of the gate and the state of the switch.                                                                                  |
+| `check_order`        | What the answer to an order would be. Nothing is placed.                                                                             |
+| `propose_order`      | An order, through the policy and then the gate.                                                                                      |
+| `cancel_order`       | Cancels an order of the same agent.                                                                                                  |
+| `engage_kill_switch` | Stops all trading. No policy is asked, because anybody may stop the desk. The reason goes into the journal, and no agent is told it. |
 
 There is no tool that releases the switch, changes a limit, or changes a stage. The tools are defined once, in `tools.ts`. `deskTools` gives them to a run of `src/runtime`, and `gauntlet desk mcp` serves them over stdio:
 

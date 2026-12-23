@@ -217,11 +217,11 @@ export class AgentDesk {
     const refused = await this.#admit(caller, "read_limits", "read", {});
     if (refused) return refused;
     const { limits, limitsDigest } = this.#options.gate;
-    const { engaged, reason } = this.#options.gate.killState();
+    const { engaged } = this.#options.gate.killState();
     const data = toJson({
       limits,
       limits_digest: limitsDigest,
-      kill_switch: { engaged, reason },
+      kill_switch: { engaged },
     });
     return { ok: true, data: data as JsonObject };
   }
@@ -245,7 +245,7 @@ export class AgentDesk {
         ok: true,
         data: {
           would_be_accepted: all.length === 0,
-          problems: toJson(all),
+          problems: told(all),
           risk_decision: decision.id,
         },
       };
@@ -684,6 +684,18 @@ function named(rule: string | undefined, detail: string): string {
   return rule === undefined ? detail : `rule ${rule}: ${detail}`;
 }
 
+// The reason for the kill switch can be the words of another agent, which may
+// have read anything. It is in the journal for people, and no agent gets it.
+function told(problems: readonly Problem[]): Json {
+  return toJson(
+    problems.map((problem) =>
+      problem.check === "kill-switch"
+        ? { check: problem.check, detail: "engaged" }
+        : problem,
+    ),
+  );
+}
+
 function problemsAnswer(
   problems: readonly Problem[],
   clientId?: string,
@@ -693,7 +705,7 @@ function problemsAnswer(
     data: {
       refused: true,
       ...(clientId === undefined ? {} : { client_id: clientId }),
-      problems: toJson(problems),
+      problems: told(problems),
       ...(clientId === undefined
         ? {}
         : {
