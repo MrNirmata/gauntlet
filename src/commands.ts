@@ -1,0 +1,86 @@
+import { type Command, EXIT, findCommand, runCommand } from "./base/command.ts";
+import { printable } from "./text.ts";
+
+type Group = {
+  readonly summary: string;
+  load(): Promise<{ readonly commands: readonly Command[] }>;
+};
+
+// The first word of a command names the module that has it. A module is
+// loaded when its word is used, so `gauntlet run` does not pay for the rest.
+export const GROUPS: Readonly<Record<string, Group>> = {
+  policy: {
+    summary: "check, test, and explain the policy a tool call is held to",
+    load: () => import("./policy/cli.ts"),
+  },
+  journal: {
+    summary: "verify, read, and export the record of what was done",
+    load: () => import("./journal/cli.ts"),
+  },
+  data: {
+    summary: "fetch, verify, and inspect market data",
+    load: () => import("./market/cli.ts"),
+  },
+  venue: {
+    summary: "run the simulated exchange",
+    load: () => import("./venue/cli.ts"),
+  },
+};
+
+export function isGroup(word: string | undefined): word is string {
+  return word !== undefined && Object.hasOwn(GROUPS, word);
+}
+
+export function formatGroups(): string {
+  const width = Math.max(...Object.keys(GROUPS).map((name) => name.length));
+  return Object.entries(GROUPS)
+    .map(
+      ([name, { summary }]) => `  gauntlet ${name.padEnd(width)}  ${summary}\n`,
+    )
+    .join("");
+}
+
+export async function runGroup(
+  argv: readonly string[],
+  stdout: NodeJS.WritableStream,
+  stderr: NodeJS.WritableStream,
+  signal: AbortSignal,
+): Promise<number> {
+  const [name = ""] = argv;
+  const group = GROUPS[name];
+  if (!group) {
+    stderr.write(`unknown command ${printable(name)}\n`);
+    return EXIT.usage;
+  }
+  const { commands } = await group.load();
+  const command = findCommand(commands, argv);
+  if (command) {
+    return runCommand(command, argv, {
+      stdout: (text) => void stdout.write(text),
+      stderr: (text) => void stderr.write(text),
+      cwd: process.cwd(),
+      env: process.env,
+      signal,
+    });
+  }
+  const help = argv[1] === "--help" || argv[1] === "-h";
+  if (!help && argv.length > 1) {
+    stderr.write(`unknown command ${printable(argv.slice(0, 2).join(" "))}\n`);
+  }
+  (help ? stdout : stderr).write(formatGroup(name, group.summary, commands));
+  return help ? EXIT.ok : EXIT.usage;
+}
+
+function formatGroup(
+  name: string,
+  summary: string,
+  commands: readonly Command[],
+): string {
+  const names = commands.map((command) => command.path.join(" "));
+  const width = Math.max(...names.map((item) => item.length));
+  const lines = commands.map(
+    (command, index) =>
+      `  gauntlet ${(names[index] as string).padEnd(width)}  ${command.summary}\n`,
+  );
+  return `${name}: ${summary}\n\n${lines.join("")}\ngauntlet ${name} <command> --help lists the options.\n`;
+}
