@@ -36,7 +36,7 @@ npm i -D @mrnirmata/gauntlet
 npx gauntlet help
 ```
 
-`run` and `scan` are in 0.3.0. The other commands need 0.4.0 or later, and `gauntlet --version` prints what you have. From a checkout:
+The commands other than `run` and `scan` came with 0.4.0, and `gauntlet --version` prints what you have. From a checkout:
 
 ```sh
 pnpm install

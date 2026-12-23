@@ -14,6 +14,11 @@ export async function drive<T>(
   promise.then(mark, mark);
   const end = clock.now() + limitMs;
   while (!settled) {
+    // Nobody waits for the clock, so it is the disk, and that takes real time.
+    if (clock.pending === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      continue;
+    }
     if (clock.now() >= end) throw new Error("nothing happened for an hour");
     await clock.advance(250);
   }

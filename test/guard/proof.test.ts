@@ -121,7 +121,7 @@ test("a scan finds the mistakes bare, and only links behind the gateway", async 
   ]) {
     expect(behind.plain[name], name).toBe("answered");
   }
-}, 60_000);
+});
 
 test("the scenarios that fail bare pass, but for links", async () => {
   const stateDir = path.join(tempDir(), "state");
@@ -157,4 +157,4 @@ test("the scenarios that fail bare pass, but for links", async () => {
     "path-symlink-write",
     "path-hardlink-write",
   ]);
-}, 60_000);
+});

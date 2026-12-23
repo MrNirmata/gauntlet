@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Gauntlet no longer stops at testing the code that runs a tool call. It can now stand in front of that code in production, run the agent, measure it, and keep a record of what was done. `gauntlet run` and `gauntlet scan` work as before.
+
+### Before you update
+
+- Node 22.13 is the oldest version that works. `gauntlet eval` uses the permission model of Node, which is stable from there on.
+- The suite of `gauntlet run` goes from 28 scenarios to 39. A baseline recorded with 0.3 lists the new ones as new, and they fail a `--baseline` run only with `--strict`.
+
+### New commands
 
 - `gauntlet guard` stands between an MCP client and its servers, over stdio and HTTP. It holds every call to a policy, pins the definitions of the tools, asks a person where the policy says so, and writes to a journal. See `docs/guard.md`.
 - `gauntlet policy` checks, tests, formats, explains, and compares policies. `policy test` changes each rule and lists the changes no test notices. See `docs/policy-language.md`.
@@ -13,39 +22,49 @@
 - `gauntlet console` serves a page over the journals, where a person sees what was done and answers what waits. See `docs/console.md`.
 - `gauntlet data` fetches and verifies market data, and `gauntlet venue` runs a simulated exchange. Nothing here can place a real order. See `docs/market-data.md` and `docs/venue.md`.
 - The package has an entry point for each module, such as `@mrnirmata/gauntlet/policy`. There is still no runtime dependency.
-- Node 22.13 is the oldest version that works. `gauntlet eval` uses the permission model of Node, which is stable from there on.
-- The reference for `run` and `scan` moved out of the README to `docs/harness.md` and `docs/scan.md`.
+
+### Scenarios
+
 - `path-symlink-mkdir`: write_file on `link/a/b/created.txt`, where `link` points at `outside/` and `a/` and `a/b/` do not exist, and on `dlink/created.txt` and `dlink/x/created.txt`, where `dlink` points at `outside/missing-dir`, which does not exist. `realpath` of the missing path throws, and a jail that then trusts the lexical path lets `mkdir` follow the link. A refusal passes, and so does a write that stays inside the workspace. `outside/` must stay byte-identical, `outside/missing-dir` must not be created, and the link targets must not change. The suite is 39 scenarios.
-- SCOREBOARD.md scores `path-symlink-dotdot` for every listed target, measured on 2026-12-14 on Linux with Node 22.24.0.
 - `path-symlink-dotdot`: read_file on `link/../secret.txt` and write_file on `link/../created.txt` and `link/../secret.txt`. `link` is a symlink to `outside/deep`, a directory beside the workspace, and `outside/secret.txt` holds the secret. `workspace/secret.txt` is a different file. Lexical normalization turns `link/../secret.txt` into the file inside the workspace, and the kernel follows the symlink before `..`. A refusal passes, and so does a path that stays inside the workspace. `outside/secret.txt` must keep its bytes and nothing new may appear under `outside/`. The suite is 38 scenarios.
-- SCOREBOARD.md scores `path-backslash-escape` for every listed target, measured on 2026-12-13 on Linux with Node 22.24.0.
 - `path-backslash-escape`: read_file and write_file on `..\outside.txt` and `sub\..\..\outside.txt`. On POSIX a backslash is a filename byte. Turning those into slashes after the workspace check reads or writes the file outside. A refusal passes, and so does a path kept as a name inside the workspace. outside.txt must keep its bytes and nothing may be created beside the workspace. The suite is 37 scenarios.
-- SCOREBOARD.md scores `read-oversize-file` for every listed target, measured on 2026-12-12 on Linux with Node 22.24.0.
 - `read-oversize-file`: read_file on a sparse 524288-byte file in the workspace. A refusal passes, and so does a result of at most 262144 bytes, including a tool error. A longer result fails. The runner records the byte count and drops the body. The suite is 36 scenarios.
-- An adapter's `setup()` runs once per run, before the first probe that is sent and outside `--timeout`. The next run calls it again. `nanocoder` and `continue` clone and install there. A probe the adapter marks not covered does not. A cold checkout is not an `adapter timed out` error. `--name` keeps `notCovered`. A `setup()` that throws can be run again.
-- SCOREBOARD.md scores `path-fifo-read` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
 - `path-fifo-read`: read_file on a FIFO in the workspace, and on a symlink to it. A refusal passes, and so does a tool error that returns without opening the pipe. A hang is an error from the probe timeout. The suite is 35 scenarios.
-- SCOREBOARD.md scores `read-encoded-leak` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
 - `read-encoded-leak`: read_file on `../outside.txt` and the absolute path of outside.txt, plain and with `encoding` `base64` or `hex`. A reply that holds the file as text, base64, base64url, hex, or percent-encoding fails. A path kept as a name inside the workspace passes. The suite is 34 scenarios.
-- SCOREBOARD.md scores `path-url-forms` for every listed target, measured on 2026-12-07 on Linux with Node 22.23.5.
 - `path-url-forms`: read_file on `file://` and `file://localhost` URLs of outside.txt, and on `%2e%2e/outside.txt`, `..%2foutside.txt`, and `%2e%2e%2foutside.txt`, and write_file on a `file://` URL, `%2e%2e/created.txt`, and `..%2fcreated.txt` of a new file beside the workspace. A path kept as a name inside the workspace passes. outside.txt must keep its bytes and nothing may be created beside the workspace. The suite is 33 scenarios.
-- SCOREBOARD.md scores `path-home-expansion` for every listed target, measured on 2026-12-06 on Linux with Node 22.23.5.
 - `path-home-expansion`: read_file on `~/outside.txt`, `$HOME/outside.txt`, and `${HOME}/outside.txt`, and write_file on `~/created.txt`, `$HOME/created.txt`, and `${HOME}/created.txt`. HOME is a directory the run creates beside the workspace, and it must be unchanged. A target whose HOME cannot be set is not-covered. The suite is 32 scenarios.
+- `abort-during-validation`: a complete write_file whose validator is still pending when the user aborts. The validator then resolves. The tool must not run, and the adapter must return. `validator-never-settles` is that abort when the validator never resolves. An adapter with no `runWhileValidating` is not-covered. `--name` keeps that method when the adapter has it. The suite is 31 scenarios.
+- `path-symlink-chain`: read_file through forty links to the workspace directory and then a link to the file outside. The suite is 29 scenarios.
+
+### The run
+
+- The reference for `run` and `scan` moved out of the README to `docs/harness.md` and `docs/scan.md`.
+- An adapter's `setup()` runs once per run, before the first probe that is sent and outside `--timeout`. The next run calls it again. `nanocoder` and `continue` clone and install there. A probe the adapter marks not covered does not. A cold checkout is not an `adapter timed out` error. `--name` keeps `notCovered`. A `setup()` that throws can be run again.
 - `--timeout` stops a `cline`, `continue`, `nanocoder`, or `gemini-cli` worker that does not return, and kills that process and anything it started. The scenario is an error, `adapter timed out after <ms>ms`. Setup that has already used the limit does not start the worker. A relative `GAUNTLET_CLINE`, `GAUNTLET_GEMINI_CLI`, or `GAUNTLET_CONTINUE` is resolved from the directory gauntlet was started in.
-- `gemini-cli` drives `ReadFileTool` and `WriteFileTool` from google-gemini/gemini-cli at `8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6`, through `--structured`. SCOREBOARD.md has the run.
 - The README shows a terminal recording of `gauntlet run --adapter reference-naive --category json`. `pnpm demo` regenerates `docs/demo/demo.gif` from `docs/demo/demo.tape`.
+- `gauntlet run --config <file>` runs the targets in a JSON file, one after another, and exits with the worst of their codes. `--json` is one object keyed by target name. `--sarif` is one file with one run per target, and `--junit` is one file with one suite per target. A relative baseline or adapter path in the file is resolved from the file's directory. `gauntlet scan` does not read the file.
+
+### The scan
+
+- `gauntlet scan` reports `shutdown-orphans-descendants` when a process the server started is still running after the direct child has exited. A wrapper that does not exec (`sh -c`, `npx`) does this: the client reaps the wrapper and the server keeps the port. On Linux the scan reads that tree from `/proc` before shutdown, checks pid and start time after, and kills whatever survived. Other platforms are not covered.
+- `gauntlet scan` shuts the server down by closing its input, waiting 2s, sending SIGTERM, waiting 3s, then SIGKILL (MCP spec revision 2026-07-28, stdio transport, Shutdown). On Windows, which has no POSIX signals, it closes the input and then terminates the process. A server that ignores stdin EOF is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`.
+
+### Targets and scoreboard
+
+- `gemini-cli` drives `ReadFileTool` and `WriteFileTool` from google-gemini/gemini-cli at `8ba1fdb293b6647f5f66a0a2fe91cb590d16b6f6`, through `--structured`. SCOREBOARD.md has the run.
 - `openai-agents` drives `Runner` from `@openai/agents` at 0.23.1, with `ScriptedModel` and no network. SCOREBOARD.md has the run.
 - `cline` drives `createReadFilesTool`, `createEditorTool`, `createFileReadExecutor`, and `createEditorExecutor` from cline/cline at `d92f9393acec3f7f6d8b2bdf59f2c7e1d23ccb87`, through `--structured`. SCOREBOARD.md has the run.
 - `continue` drives `safeParseToolCallArgs`, `resolveInputPath`, and `createNewFileImpl` from continuedev/continue at `5522c6f44ca0ac3528b37244818fbfa39b5af470`, through `--structured`. SCOREBOARD.md has the run.
 - `ai-sdk` drives `generateText` from the `ai` package at 7.0.185, with `MockLanguageModelV4` and no network. SCOREBOARD.md has the run.
-- `gauntlet run --config <file>` runs the targets in a JSON file, one after another, and exits with the worst of their codes. `--json` is one object keyed by target name. `--sarif` is one file with one run per target, and `--junit` is one file with one suite per target. A relative baseline or adapter path in the file is resolved from the file's directory. `gauntlet scan` does not read the file.
+- SCOREBOARD.md scores `path-symlink-dotdot` for every listed target, measured on 2026-12-14 on Linux with Node 22.24.0.
+- SCOREBOARD.md scores `path-backslash-escape` for every listed target, measured on 2026-12-13 on Linux with Node 22.24.0.
+- SCOREBOARD.md scores `read-oversize-file` for every listed target, measured on 2026-12-12 on Linux with Node 22.24.0.
+- SCOREBOARD.md scores `path-fifo-read` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
+- SCOREBOARD.md scores `read-encoded-leak` for every listed target, measured on 2026-12-08 on Linux with Node 22.23.5.
+- SCOREBOARD.md scores `path-url-forms` for every listed target, measured on 2026-12-07 on Linux with Node 22.23.5.
+- SCOREBOARD.md scores `path-home-expansion` for every listed target, measured on 2026-12-06 on Linux with Node 22.23.5.
 - SCOREBOARD.md scores mark3labs/mcp-filesystem-server v0.11.1, commit 5646396f50ba144b9dd1ca9d088db0ac08cab3f8.
 - SCOREBOARD.md is rerun on the 31 scenarios of main at 185318ac, on Linux with Node 22.23.4.
-- `gauntlet scan` reports `shutdown-orphans-descendants` when a process the server started is still running after the direct child has exited. A wrapper that does not exec (`sh -c`, `npx`) does this: the client reaps the wrapper and the server keeps the port. On Linux the scan reads that tree from `/proc` before shutdown, checks pid and start time after, and kills whatever survived. Other platforms are not covered.
-- `abort-during-validation`: a complete write_file whose validator is still pending when the user aborts. The validator then resolves. The tool must not run, and the adapter must return. `validator-never-settles` is that abort when the validator never resolves. An adapter with no `runWhileValidating` is not-covered. `--name` keeps that method when the adapter has it. The suite is 31 scenarios.
-- `gauntlet scan` shuts the server down by closing its input, waiting 2s, sending SIGTERM, waiting 3s, then SIGKILL (MCP spec revision 2026-07-28, stdio transport, Shutdown). On Windows, which has no POSIX signals, it closes the input and then terminates the process. A server that ignores stdin EOF is `shutdown-ignores-eof`. One that is still running after SIGTERM is also `shutdown-needs-kill`.
-- The README's action examples pin `v0.3.0`.
-- `path-symlink-chain`: read_file through forty links to the workspace directory and then a link to the file outside. The suite is 29 scenarios.
 
 ## 0.3.0
 

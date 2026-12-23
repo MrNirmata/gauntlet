@@ -69,7 +69,7 @@ describe("a process that is killed with SIGKILL", () => {
           await finish(dir, run, outside);
         }),
     );
-  }, 30_000);
+  });
 
   it("by somebody else at any moment does not either", async () => {
     const { run, outside } = await uninterrupted();
@@ -85,5 +85,5 @@ describe("a process that is killed with SIGKILL", () => {
       await gone;
       await finish(dir, run, outside);
     }
-  }, 30_000);
+  });
 });

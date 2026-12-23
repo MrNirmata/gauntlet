@@ -233,7 +233,7 @@ describe("text from outside", () => {
         ...GUARD,
       ].filter((word) => !all.includes(word + shown)),
     ).toEqual([]);
-  }, 60_000);
+  });
 
   it("leaves the server escaped, so that no answer has a raw one", async () => {
     const dir = tempDir();
