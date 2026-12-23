@@ -1,0 +1,56 @@
+{
+  // For an account of about 100,000 USDC that trades a few liquid perpetuals.
+  // Every amount is in USDC and every share is a fraction.
+  "limits": {
+    "maxOrderNotional": "2500",
+    "maxPositionNotional": "10000",
+    "maxNetExposure": "15000",
+    "maxGrossExposure": "25000",
+    "maxLeverage": 0.5,
+    "maxConcentration": 0.5,
+    "maxOpenOrders": 20,
+    "maxOrdersPerMinute": 30,
+    "priceCollar": 0.02,
+    "maxParticipation": 0.1,
+    "maxDailyLoss": "1000",
+    "maxDrawdown": 0.05,
+    "maxVar": 0.03,
+    "minLiquidationDistance": 0.5,
+    "maxMarketAgeMs": "3s",
+    "maxAccountAgeMs": "5s"
+  },
+  "settings": {
+    "concentrationFloor": "20000",
+    "feeRate": "0.0005",
+    "staleKillMs": "1m",
+    "maxVenueErrors": 5,
+    "venueErrorWindowMs": "5m",
+    "reconcileGraceMs": "10s",
+    "flattenOnKill": false,
+    "flattenSlippage": 0.01,
+    "venueTimeoutMs": "6s",
+    "orderSettleMs": "1m",
+    "minReturns": 500,
+    "maxHistoryAgeMs": "2d",
+    "assumedMove": 0.25,
+    "ewmaDecay": 0.97,
+    "looseningDelayMs": "1d"
+  },
+  "scenarios": [
+    {
+      "name": "March 2020",
+      "shocks": { "BTC": -0.4, "ETH": -0.45, "*": -0.5 },
+      "haircut": 0.02
+    },
+    {
+      "name": "squeeze",
+      "shocks": { "BTC": 0.2, "ETH": 0.25, "*": 0.5 },
+      "haircut": 0.02
+    },
+    {
+      "name": "small coins fall alone",
+      "shocks": { "BTC": 0, "ETH": -0.05, "*": -0.6 },
+      "haircut": 0.05
+    }
+  ]
+}

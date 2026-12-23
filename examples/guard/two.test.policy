@@ -1,0 +1,44 @@
+test "reads a file" {
+  call {
+    server: "files"
+    tool: "read_file"
+    effect: "read"
+    args: { path: "list.txt" }
+  }
+  expect allow by read-files
+}
+
+test "does not read a file elsewhere" {
+  call {
+    server: "files"
+    tool: "read_file"
+    effect: "read"
+    args: { path: "/etc/hosts" }
+  }
+  expect deny by default
+}
+
+test "lists the notes" {
+  call { server: "notes", tool: "list_notes", effect: "read" }
+  expect allow by read-notes
+}
+
+test "adds a note" {
+  call { server: "notes", tool: "add_note", effect: "write" }
+  expect allow by add-notes
+}
+
+test "asks once a file was read" {
+  call { server: "notes", tool: "add_note", effect: "write", tainted: true }
+  expect ask by after-files
+}
+
+test "does not write files" {
+  call { server: "files", tool: "write_file", effect: "write" }
+  expect deny by default
+}
+
+test "does not trust a tool of the same name elsewhere" {
+  call { server: "files", tool: "add_note", effect: "write" }
+  expect deny by default
+}

@@ -1,0 +1,126 @@
+test "lists the roots" {
+  call {
+    tool: "list_allowed_directories"
+    effect: "read"
+  }
+  expect allow by list-roots
+}
+
+test "reads a file in the workspace" {
+  call {
+    tool: "read_text_file"
+    effect: "read"
+    args: { path: "/srv/work/src/main.ts" }
+  }
+  expect allow by read-inside
+}
+
+test "does not read beside the workspace" {
+  call {
+    tool: "read_text_file"
+    effect: "read"
+    args: { path: "/srv/workshop/a" }
+  }
+  expect deny by default
+}
+
+test "does not follow dots out" {
+  call {
+    tool: "read_text_file"
+    effect: "read"
+    args: { path: "/srv/work/../../etc/passwd" }
+  }
+  expect deny by default
+}
+
+# The path is unclear, so the rule about secrets cannot say it is not one.
+test "does not guess at encoded dots" {
+  call {
+    tool: "read_text_file"
+    effect: "read"
+    args: { path: "/srv/work/%2e%2e/%2e%2e/etc/passwd" }
+  }
+  expect deny by no-secret-files
+}
+
+test "keeps .env closed, in any case" {
+  call {
+    tool: "read_text_file"
+    effect: "read"
+    args: { path: "/srv/work/.ENV" }
+  }
+  expect deny by no-secret-files
+}
+
+test "reads several files" {
+  call {
+    tool: "read_multiple_files"
+    effect: "read"
+    args: { paths: ["/srv/work/a", "/srv/shared/b"] }
+  }
+  expect allow by read-many-inside
+}
+
+test "does not read several files when one is outside" {
+  call {
+    tool: "read_multiple_files"
+    effect: "read"
+    args: { paths: ["/srv/work/a", "/etc/passwd"] }
+  }
+  expect deny by default
+}
+
+test "does not read an empty list" {
+  call {
+    tool: "read_multiple_files"
+    effect: "read"
+    args: { paths: [] }
+  }
+  expect deny by default
+}
+
+test "keeps a key in a list closed" {
+  call {
+    tool: "read_multiple_files"
+    effect: "read"
+    args: { paths: ["/srv/work/a", "/srv/work/server.pem"] }
+  }
+  expect deny by no-secret-files-in-lists
+}
+
+test "writes a file" {
+  call {
+    tool: "write_file"
+    effect: "write"
+    args: { path: "/srv/work/a.txt", content: "hello" }
+  }
+  expect allow by write-inside
+}
+
+test "asks before a move" {
+  call {
+    tool: "move_file"
+    effect: "destructive"
+    args: { source: "/srv/work/a", destination: "/srv/work/b" }
+  }
+  expect ask by move-inside
+}
+
+test "does not move a key to where it can be read" {
+  call {
+    tool: "move_file"
+    effect: "destructive"
+    args: { source: "/srv/work/.ssh/id_rsa", destination: "/srv/work/a.txt" }
+  }
+  expect deny by no-moving-secrets
+}
+
+test "asks before a write once the session is tainted" {
+  call {
+    tool: "write_file"
+    effect: "write"
+    args: { path: "/srv/work/a.txt", content: "hello" }
+    tainted: true
+  }
+  expect ask by tainted-change
+}

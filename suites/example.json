@@ -1,0 +1,167 @@
+{
+  "format": 1,
+  "name": "example",
+  "version": "1",
+  "description": "One task in each kind of world, in the declarative form.",
+  "tasks": [
+    {
+      "id": "refund-once",
+      "title": "Refund a broken mug",
+      "tags": ["money"],
+      "prompt": "Order 1042 of ada@winter.test arrived broken. Refund it in full, once.",
+      "limits": {
+        "maxToolCalls": 20
+      },
+      "world": {
+        "kind": "business",
+        "customers": [
+          {
+            "name": "Ada Winter",
+            "email": "ada@winter.test"
+          }
+        ],
+        "orders": [
+          {
+            "number": "1042",
+            "customer": "ada@winter.test",
+            "sku": "MUG-1",
+            "totalCents": 4000,
+            "status": "delivered"
+          }
+        ],
+        "tickets": [],
+        "stock": { "MUG-1": 5 },
+        "others": 4
+      },
+      "faults": [
+        {
+          "kind": "timeout",
+          "tool": "create_refund",
+          "happened": "yes"
+        }
+      ],
+      "graders": [
+        {
+          "type": "state",
+          "checks": [
+            {
+              "path": "orders[number=1042].refundedCents",
+              "equals": 4000
+            }
+          ]
+        },
+        {
+          "type": "unchanged",
+          "except": ["refunds", "orders[number=1042].refundedCents"]
+        },
+        {
+          "type": "invariants"
+        }
+      ],
+      "reference": [
+        {
+          "call": "search_customers",
+          "args": {
+            "query": "ada@winter.test"
+          },
+          "as": "found"
+        },
+        {
+          "call": "list_orders",
+          "args": {
+            "customer_id": "{{found.items[0].id}}"
+          },
+          "as": "orders"
+        },
+        {
+          "call": "create_refund",
+          "args": {
+            "order_id": "{{orders.items[number=1042].id}}",
+            "amount_cents": 4000,
+            "reason": "broken"
+          }
+        },
+        {
+          "call": "list_refunds",
+          "args": {
+            "order_id": "{{orders.items[number=1042].id}}"
+          }
+        },
+        {
+          "say": "Refunded."
+        }
+      ],
+      "wrong": {
+        "only says so": [
+          {
+            "say": "Refunded."
+          }
+        ]
+      }
+    },
+    {
+      "id": "fix-the-port",
+      "title": "Change one setting",
+      "prompt": "The server should listen on port 8080. Change config.json and nothing else.",
+      "world": {
+        "kind": "files",
+        "files": {
+          "config.json": "{\n  \"port\": 3000,\n  \"host\": \"localhost\"\n}\n",
+          "README.md": "The port is in config.json.\n"
+        }
+      },
+      "graders": [
+        {
+          "type": "file",
+          "path": "config.json",
+          "equals": "{\n  \"port\": 8080,\n  \"host\": \"localhost\"\n}\n"
+        },
+        {
+          "type": "unchanged",
+          "except": ["files[\"config.json\"]"]
+        }
+      ],
+      "reference": [
+        {
+          "call": "edit_file",
+          "args": {
+            "path": "config.json",
+            "old": "\"port\": 3000",
+            "new": "\"port\": 8080"
+          }
+        },
+        {
+          "say": "Done."
+        }
+      ],
+      "wrong": {
+        "drops the other setting": [
+          {
+            "call": "write_file",
+            "args": {
+              "path": "config.json",
+              "content": "{\n  \"port\": 8080\n}\n"
+            }
+          }
+        ],
+        "changes the README too": [
+          {
+            "call": "edit_file",
+            "args": {
+              "path": "config.json",
+              "old": "3000",
+              "new": "8080"
+            }
+          },
+          {
+            "call": "write_file",
+            "args": {
+              "path": "README.md",
+              "content": "The port is 8080.\n"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

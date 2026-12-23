@@ -1,32 +1,92 @@
 {
   "name": "@mrnirmata/gauntlet",
   "version": "0.3.0",
-  "description": "Adversarial checks for the code that turns model output into a tool call.",
+  "description": "Attacks the code that turns model output into an action, holds it to a policy, and keeps a record that can be checked.",
   "keywords": [
-    "tool-call",
-    "llm",
     "agents",
+    "benchmark",
+    "evals",
+    "llm",
+    "mcp",
+    "policy",
     "security",
-    "benchmark"
+    "tool-call"
   ],
   "license": "MIT",
   "author": "MrNirmata",
   "type": "module",
   "packageManager": "pnpm@10.33.4",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "bin": {
     "gauntlet": "dist/cli.js"
   },
   "files": [
     "dist",
+    "suites",
     "CHANGELOG.md"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./base": {
+      "types": "./dist/base/index.d.ts",
+      "import": "./dist/base/index.js"
+    },
+    "./console": {
+      "types": "./dist/console/index.d.ts",
+      "import": "./dist/console/index.js"
+    },
+    "./desk": {
+      "types": "./dist/desk/index.d.ts",
+      "import": "./dist/desk/index.js"
+    },
+    "./evals": {
+      "types": "./dist/evals/index.d.ts",
+      "import": "./dist/evals/index.js"
+    },
+    "./guard": {
+      "types": "./dist/guard/index.d.ts",
+      "import": "./dist/guard/index.js"
+    },
+    "./journal": {
+      "types": "./dist/journal/index.d.ts",
+      "import": "./dist/journal/index.js"
+    },
+    "./market": {
+      "types": "./dist/market/index.d.ts",
+      "import": "./dist/market/index.js"
+    },
+    "./models": {
+      "types": "./dist/models/index.d.ts",
+      "import": "./dist/models/index.js"
+    },
+    "./policy": {
+      "types": "./dist/policy/index.d.ts",
+      "import": "./dist/policy/index.js"
+    },
+    "./research": {
+      "types": "./dist/research/index.d.ts",
+      "import": "./dist/research/index.js"
+    },
+    "./risk": {
+      "types": "./dist/risk/index.d.ts",
+      "import": "./dist/risk/index.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime/index.d.ts",
+      "import": "./dist/runtime/index.js"
+    },
+    "./stats": {
+      "types": "./dist/stats/index.d.ts",
+      "import": "./dist/stats/index.js"
+    },
+    "./venue": {
+      "types": "./dist/venue/index.d.ts",
+      "import": "./dist/venue/index.js"
     }
   },
   "repository": {

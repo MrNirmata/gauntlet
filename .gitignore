@@ -4,3 +4,6 @@ coverage
 third_party
 .DS_Store
 .claude
+
+# State of agents and desks, made where the command runs.
+.gauntlet/

@@ -19,6 +19,7 @@ import { mcpAdapter } from "./adapters/mcp.ts";
 import type { BaselineComparison, BaselineData } from "./baseline.ts";
 import { compareBaseline, readBaseline, writeBaseline } from "./baseline.ts";
 import { runCleanups } from "./cleanup.ts";
+import { formatGroups, isGroup, runGroup } from "./commands.ts";
 import { type ConfigTarget, readConfig } from "./config.ts";
 import {
   formatDetails,
@@ -64,6 +65,8 @@ commands:
   gauntlet help              print this text
   gauntlet --version         print the version
 
+more commands, each with its own --help:
+${formatGroups()}
 run targets, exactly one:
   --adapter <name-or-path>   a built-in adapter, or a module that exports one
   --exec <command>           a shell command, run once per probe
@@ -179,6 +182,7 @@ export async function runCli(
   argv: readonly string[],
   stdout: NodeJS.WritableStream,
   stderr: NodeJS.WritableStream,
+  signal: AbortSignal = new AbortController().signal,
 ): Promise<number> {
   const command = argv[0];
   if (command === "help" || command === "--help" || command === "-h") {
@@ -205,6 +209,7 @@ export async function runCli(
     }
     return scanCommand(argv.slice(1), stdout, stderr);
   }
+  if (isGroup(command)) return runGroup(argv, stdout, stderr, signal);
   if (command !== "run") {
     stderr.write(USAGE);
     return 2;
@@ -1427,7 +1432,10 @@ function flushed(stream: NodeJS.WritableStream): Promise<void> {
 }
 
 if (isDirectRun()) {
-  // An interrupt ends the run, and what the run started ends with it.
+  const stop = new AbortController();
+  // An interrupt ends the run, and what the run started ends with it. The
+  // commands in commands.ts have files to close, so the first interrupt asks
+  // them to stop, and the second does not wait.
   for (const [signal, code] of [
     ["SIGINT", 130],
     ["SIGTERM", 143],
@@ -1435,7 +1443,11 @@ if (isDirectRun()) {
     // and would not hear of it otherwise.
     ["SIGHUP", 129],
   ] as const) {
-    process.once(signal, () => {
+    process.on(signal, () => {
+      if (isGroup(process.argv[2]) && !stop.signal.aborted) {
+        stop.abort();
+        return;
+      }
       runCleanups();
       process.exit(code);
     });
@@ -1444,6 +1456,7 @@ if (isDirectRun()) {
     process.argv.slice(2),
     process.stdout,
     process.stderr,
+    stop.signal,
   );
   await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
   // exit, not exitCode: an adapter that timed out may hold the loop open.

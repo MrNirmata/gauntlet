@@ -1,0 +1,23 @@
+# For examples/agents/notes.json. Reading is free, and a person looks at each
+# change.
+
+policy "notes"
+
+rule look {
+  when effect == "read"
+  allow
+  limit 100 per 1m by session
+  max-result 256KB
+}
+
+rule change {
+  when tool == "edit_file"
+  ask "it changes a file"
+}
+
+rule replace {
+  when tool == "write_file"
+  deny "use edit_file, which changes one place"
+}
+
+default deny

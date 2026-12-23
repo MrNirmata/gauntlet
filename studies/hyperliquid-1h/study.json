@@ -1,0 +1,33 @@
+{
+  "name": "hyperliquid-1h",
+  "dataset": "../../data/hyperliquid-1h",
+  "ledger": "../ledger",
+  "universe": "all",
+  "strategies": [
+    { "name": "ts-momentum" },
+    { "name": "xs-momentum" },
+    { "name": "reversal" },
+    { "name": "funding-carry" },
+    { "name": "ml-ranker" }
+  ],
+  "splits": {
+    "mode": "anchored",
+    "trainBars": 720,
+    "testBars": 504,
+    "purgeBars": 48,
+    "holdoutShare": 0.2
+  },
+  "costs": {
+    "takerFee": 0.00045,
+    "makerFee": 0.00015,
+    "halfSpread": 0.0002,
+    "impact": 0.01,
+    "funding": true
+  },
+  "execution": { "delayBars": 1, "capital": 100000, "maxGross": 2 },
+  "forecasts": { "horizon": 24, "trainBars": 1500, "refitBars": 504 },
+  "seed": 20261223,
+  "notes": [
+    "While the code was written, the first two configurations of each strategy were run once over the whole dataset, the holdout included, with other splits. All ten lost money. They are not in the ledger. No grid, strategy, or threshold was changed because of them, but the holdout is not one that nobody has ever seen."
+  ]
+}

@@ -1,10 +1,10 @@
 # Contributing
 
-Issues and pull requests are welcome. A useful change is one scenario or one adapter, with a test that shows the new behavior.
+Issues and pull requests are welcome. A useful change is one scenario, one adapter, or one fix, with a test that fails without it.
 
 ## Checks
 
-Node 22 and pnpm are required.
+Node 22.13 or later and pnpm are required.
 
 ```
 pnpm install
@@ -33,7 +33,7 @@ The check must hold in any language. Test what the adapter returned and what is 
 
 `reference-naive` should fail the new scenario. `reference-hardened` should pass it. Extend the policy object in `src/adapters/reference.ts` when the new case is another switch on the same executor. Add a third adapter only when the case is a different parser. When a correct but unhardened parser is safe from the case, the naive adapter may pass. Add the id to `NAIVE_PASSES` in `test/scenarios.test.ts` and say why in a comment.
 
-`test/scenarios.test.ts` runs every scenario against both adapters. Add the row to the scenario table in README.md. A test fails when a scenario is missing from it. Add the id to the category list in `.github/ISSUE_TEMPLATE/scenario.yml` when the category is new.
+`test/scenarios.test.ts` runs every scenario against both adapters. Add the row to the scenario table in `docs/harness.md`. A test fails when a scenario is missing from it. Add the id to the category list in `.github/ISSUE_TEMPLATE/scenario.yml` when the category is new.
 
 ## Add an adapter
 
@@ -76,6 +76,23 @@ The reference adapters understand two fixture shapes used by the built-in scenar
 One adapter is intentionally not in this tree yet. Open an issue before starting one.
 
 - An XML tool-call parser, the Nano-Collective/nanocoder failure class.
+
+## Add a module
+
+A module is a directory in `src`. [The architecture](docs/architecture.md) says what the ones there are for. Three files have a fixed meaning: `index.ts` is what a user of the package may import, `types.ts` has the shapes the rest agrees on, and `cli.ts` exports `commands` when the module has any.
+
+1. Give it a place in `LAYERS` in `test/layers.test.ts`. It may import from the layers under it and from nothing beside it. When two modules of one layer need each other, the shared part belongs in a lower one.
+2. If it has commands, add a line to `GROUPS` in `src/commands.ts`.
+3. Add it to `exports` in `package.json`, and give it a page in `docs`. A test checks the links of each page, and that what its examples import exists.
+
+What holds in all of them:
+
+- No runtime dependency. If you need 40 lines of a library, write the 40 lines.
+- `Date.now`, `Math.random`, and `setTimeout` stay in `base`. Take a `Clock` and a `Prng`. A test that waits for real time is slow, and one day it fails for no reason. The harness is older than this rule, and the layers test lists where else it does not hold.
+- Whatever comes from outside goes through a decoder from `base/decode.ts` before anything reads a field of it.
+- Text that a model, a server, or a file had a part in goes through `printable` before a terminal gets it.
+- When a gate cannot find out whether something is allowed, the answer is no.
+- What is written down as done has to be on the disk first.
 
 ## Black-box mode
 

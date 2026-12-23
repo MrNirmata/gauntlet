@@ -1,0 +1,38 @@
+{
+  // The time series momentum of studies/hyperliquid-1h. Its study did not pass
+  // its gates, so `gauntlet desk promote` turns the bundle down and lists why.
+  "name": "momentum",
+  "strategy": {
+    "name": "ts-momentum",
+    "params": {
+      "lookback": 336,
+      "volatilityWindow": 168,
+      "every": 24,
+      "target": 0.002
+    },
+    // 720 bars of training and 48 of purge, from the splits of the study.
+    "firstBar": 768
+  },
+  // Digest of the files of data/hyperliquid-1h.
+  "dataset": "6de2125953055ba964d2087312add5514aef1fe4d80c7dbf206e3f4aa747197b",
+  "execution": {
+    "maxGross": 0.12,
+    "band": 0.002,
+    "participation": 0.05,
+    "slippage": 0.002,
+    "maxTargetAgeMs": "15m",
+    "retryMs": "10s"
+  },
+  "promotion": {
+    "maxEvidenceAgeMs": "30d",
+    "minShadowMs": "7d",
+    "minShadowBars": 150,
+    "maxDivergence": 0.0005
+  },
+  "demotion": {
+    // 1% for a false alarm, over the whole life of a stage.
+    "level": 0.99,
+    "execution": { "clip": 0.005, "tolerance": 0.0002 },
+    "result": { "clip": 0.02, "tolerance": 0.002 }
+  }
+}

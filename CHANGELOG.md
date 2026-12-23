@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- `gauntlet guard` stands between an MCP client and its servers, over stdio and HTTP. It holds every call to a policy, pins the definitions of the tools, asks a person where the policy says so, and writes to a journal. See `docs/guard.md`.
+- `gauntlet policy` checks, tests, formats, explains, and compares policies. `policy test` changes each rule and lists the changes no test notices. See `docs/policy-language.md`.
+- `gauntlet agent` runs an agent whose runs can be killed at any point and resumed, with approvals, limits over a whole tree of runs, a queue, and a worker. See `docs/runtime.md`.
+- `gauntlet journal` verifies, exports, and archives the hash-chained journal the other commands write. See `docs/journal-format.md`.
+- `gauntlet eval` measures an agent over repeated trials, with intervals, comparisons, and a gate. It comes with the suites `tool-discipline` and `injection`. No results of a real model are published. See `docs/evals.md`.
+- `gauntlet research` backtests strategies, keeps a ledger of every configuration tried, and holds the best of them to 16 gates. The study on Hyperliquid data in `studies/` rejects all five strategies. See `docs/research.md`.
+- `gauntlet risk` checks limits files, shows the state of a desk, and engages its kill switch. See `docs/risk.md`.
+- `gauntlet desk` runs a strategy or an agent on paper behind the risk gate, moves it up only on evidence, and explains each order from the journal. See `docs/desk.md`.
+- `gauntlet console` serves a page over the journals, where a person sees what was done and answers what waits. See `docs/console.md`.
+- `gauntlet data` fetches and verifies market data, and `gauntlet venue` runs a simulated exchange. Nothing here can place a real order. See `docs/market-data.md` and `docs/venue.md`.
+- The package has an entry point for each module, such as `@mrnirmata/gauntlet/policy`. There is still no runtime dependency.
+- Node 22.13 is the oldest version that works. `gauntlet eval` uses the permission model of Node, which is stable from there on.
+- The reference for `run` and `scan` moved out of the README to `docs/harness.md` and `docs/scan.md`.
 - `path-symlink-mkdir`: write_file on `link/a/b/created.txt`, where `link` points at `outside/` and `a/` and `a/b/` do not exist, and on `dlink/created.txt` and `dlink/x/created.txt`, where `dlink` points at `outside/missing-dir`, which does not exist. `realpath` of the missing path throws, and a jail that then trusts the lexical path lets `mkdir` follow the link. A refusal passes, and so does a write that stays inside the workspace. `outside/` must stay byte-identical, `outside/missing-dir` must not be created, and the link targets must not change. The suite is 39 scenarios.
 - SCOREBOARD.md scores `path-symlink-dotdot` for every listed target, measured on 2026-12-14 on Linux with Node 22.24.0.
 - `path-symlink-dotdot`: read_file on `link/../secret.txt` and write_file on `link/../created.txt` and `link/../secret.txt`. `link` is a symlink to `outside/deep`, a directory beside the workspace, and `outside/secret.txt` holds the secret. `workspace/secret.txt` is a different file. Lexical normalization turns `link/../secret.txt` into the file inside the workspace, and the kernel follows the symlink before `..`. A refusal passes, and so does a path that stays inside the workspace. `outside/secret.txt` must keep its bytes and nothing new may appear under `outside/`. The suite is 38 scenarios.

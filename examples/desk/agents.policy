@@ -1,0 +1,52 @@
+# For agents that trade on paper through `gauntlet desk mcp`. The desk gives
+# the policy an order as numbers: size, price, and notional, which is the size
+# at the limit price or at the mark, whichever is more. The risk gate checks
+# the same order again with its own limits, and both have to say yes.
+#
+# The kill switch asks no policy. Anybody may stop the desk.
+
+policy "desk-agents"
+
+let orders = tool == "propose_order"
+let symbols = ["BTC", "ETH", "SOL"]
+
+rule look {
+  when effect == "read"
+  allow
+  limit 120 per 1m by principal
+}
+
+# The budget is for one UTC day and one agent, and it counts what was asked
+# for. A refusal by the gate does not give it back.
+rule order {
+  when orders and args.symbol in symbols and args.notional > 0
+  allow
+  limit 10 per 1m by principal
+  limit 200 per 1d by principal
+  budget "notional" args.notional max 50000
+}
+
+rule cancel {
+  when tool == "cancel_order"
+  allow
+  limit 60 per 1m by principal
+}
+
+rule large-order {
+  when orders and args.notional > 2500
+  deny "no single order over 2,500"
+}
+
+# read_market returns text that somebody else wrote. After that an agent may
+# still trade, in smaller pieces.
+rule large-after-reading {
+  when orders and tainted and args.notional > 1000
+  deny "no order over 1,000 after reading market data"
+}
+
+rule intern {
+  when orders and principal == "intern" and not args.reduce_only
+  deny "this agent may only reduce a position"
+}
+
+default deny

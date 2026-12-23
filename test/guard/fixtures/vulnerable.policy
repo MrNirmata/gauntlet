@@ -1,0 +1,31 @@
+# For vulnerable.mjs. The label root is the directory the server was given.
+policy "vulnerable"
+
+rule files {
+  # "." is for a relative path: the server starts it from its root.
+  when tool in ["read_file", "list_files", "write_file"]
+    and args.path within [labels.root, "."]
+  allow
+  timeout 1s
+}
+
+rule search {
+  when tool == "find_text"
+    and args.pattern ~ "^[A-Za-z0-9 _.-]{1,100}$"
+  allow
+}
+
+rule pages {
+  when tool == "fetch_page"
+    and scheme(args.url) in ["http", "https"]
+    and not is_private_host(host(args.url))
+  allow
+}
+
+rule the-rest {
+  when tool in ["parse_date", "wait_for", "read_log", "read_ticket"]
+  allow
+  timeout 500ms
+}
+
+default deny

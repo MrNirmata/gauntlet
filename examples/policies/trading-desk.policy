@@ -1,0 +1,77 @@
+# For a tool server in front of a broker. The gateway sets two labels: trading
+# is "on" while the desk may trade at all, and env is "paper" or "live".
+
+policy "trading-desk"
+
+let orders = tool in ["place_order", "replace_order"]
+let notional = args.quantity * args.limit_price
+let symbols = ["AAPL", "MSFT", "SPY", "QQQ"]
+
+rule look {
+  when effect == "read"
+  allow
+  limit 600 per 1m by session
+}
+
+# The amount of the budget is worked out for each call. An order without a
+# price has no amount, and is denied.
+rule order {
+  when orders
+    and args.symbol in symbols
+    and args.side in ["buy", "sell"]
+    and args.quantity > 0
+    and args.limit_price > 0
+  allow
+  limit 30 per 1m by principal
+  budget "notional" notional max 250000
+  timeout 5s
+  log info
+}
+
+rule cancel {
+  when tool == "cancel_order"
+  allow
+  limit 120 per 1m by principal
+}
+
+rule large-order {
+  when orders and notional > 25000
+  ask "an order over 25,000 needs a person"
+}
+
+rule live-order {
+  when orders and labels.env != "paper"
+  ask "orders with real money need a person"
+}
+
+rule fat-finger {
+  when orders and notional > 100000
+  deny "no single order over 100,000"
+}
+
+rule limit-orders-only {
+  when orders and args.type != "limit"
+  deny "a market order has no price to check"
+}
+
+# New York is at UTC-5 in winter and UTC-4 in summer. These are the hours that
+# are inside the session in both.
+rule market-hours {
+  when orders and (weekday in ["sat", "sun"] or time < 14:30 or time >= 20:00)
+  deny "outside market hours"
+}
+
+# Without the label nothing trades. That is how to stop the desk.
+rule halted {
+  when orders and labels.trading != "on"
+  deny "trading is halted"
+  log warn
+}
+
+rule no-orders-from-outside {
+  when orders and tainted
+  deny "the session has read text from outside"
+  log warn
+}
+
+default deny

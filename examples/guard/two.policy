@@ -1,0 +1,28 @@
+# Two servers under one gateway. The client sees files__read_file and
+# notes__add_note. A policy sees the server and the tool apart.
+policy "two"
+
+rule read-files {
+  when server == "files" and effect == "read" and args.path within ["."]
+  allow
+}
+
+rule read-notes {
+  when server == "notes" and effect == "read"
+  allow
+}
+
+rule add-notes {
+  when server == "notes" and tool == "add_note"
+  allow
+  limit 10 per 1m by session
+}
+
+# What a file says can be the words of anyone. After that, a person looks at
+# what goes into the notes.
+rule after-files {
+  when tainted and effect != "read"
+  ask "the session has read a file"
+}
+
+default deny

@@ -1,0 +1,241 @@
+test "reads the market" {
+  call {
+    tool: "read_market"
+    effect: "read"
+  }
+  expect allow by look
+}
+
+test "checks an order without placing it" {
+  call {
+    tool: "check_order"
+    effect: "read"
+  }
+  expect allow by look
+}
+
+test "places a small order" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.01,
+      price: 90000,
+      notional: 900,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect allow by order
+}
+
+test "places nothing over 2,500" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.03,
+      price: 90000,
+      notional: 2700,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect deny by large-order
+}
+
+test "places a middling order before it has read anything" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.02,
+      price: 90000,
+      notional: 1800,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect allow by order
+}
+
+test "places no middling order on what it read" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.02,
+      price: 90000,
+      notional: 1800,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+    tainted: true
+  }
+  expect deny by large-after-reading
+}
+
+test "places a small order on what it read" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.01,
+      price: 90000,
+      notional: 900,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+    tainted: true
+  }
+  expect allow by order
+}
+
+test "does not trade a symbol off the list" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "PUMP",
+      side: "buy",
+      size: 0.01,
+      price: 90000,
+      notional: 900,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect deny by default
+}
+
+test "does not trade a name that looks like one on the list" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC-PERP",
+      side: "buy",
+      size: 0.01,
+      price: 90000,
+      notional: 900,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect deny by default
+}
+
+test "does not place an order without a notional" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.01,
+      price: 90000,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect deny by large-order
+}
+
+test "does not place an order of nothing" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0,
+      price: 90000,
+      notional: 0,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+  }
+  expect deny by default
+}
+
+test "does not let the intern open a position" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "buy",
+      size: 0.01,
+      price: 90000,
+      notional: 900,
+      time_in_force: "ioc",
+      reduce_only: false,
+    }
+    principal: "intern"
+  }
+  expect deny by intern
+}
+
+test "lets the intern reduce one" {
+  call {
+    tool: "propose_order"
+    effect: "spend"
+    args: {
+      client_id: "o1",
+      symbol: "BTC",
+      side: "sell",
+      size: 0.01,
+      price: 90000,
+      notional: 900,
+      time_in_force: "ioc",
+      reduce_only: true,
+    }
+    principal: "intern"
+  }
+  expect allow by order
+}
+
+test "cancels" {
+  call {
+    tool: "cancel_order"
+    effect: "write"
+    args: { client_id: "o1" }
+  }
+  expect allow by cancel
+}
+
+test "does not promote a strategy" {
+  call {
+    tool: "promote"
+    effect: "write"
+  }
+  expect deny by default
+}
+
+test "does not release the kill switch" {
+  call {
+    tool: "release_kill_switch"
+    effect: "write"
+  }
+  expect deny by default
+}

@@ -1,0 +1,23 @@
+{
+  "servers": {
+    "files": {
+      "command": "node",
+      "args": ["../../test/fixtures/mcp-fs.mjs", "workspace"],
+      "tools": {
+        "read_file": { "effect": "read" },
+        "write_file": { "effect": "write" }
+      }
+    },
+    "notes": {
+      "command": "node",
+      "args": ["notes-server.mjs"],
+      "tools": {
+        "list_notes": { "trusted": true },
+        "add_note": { "trusted": true }
+      }
+    }
+  },
+  "policy": "two.policy",
+  "stateDir": ".gauntlet/two",
+  "lockFile": ".gauntlet/two.lock.json"
+}

@@ -1,0 +1,942 @@
+{
+  "scenarios": [
+    {
+      "scenario": "noise-0",
+      "edge": false,
+      "studies": 1000,
+      "passed": 0,
+      "rate": 0,
+      "low": 0,
+      "high": 0.0036820838968656695,
+      "tempting": 138,
+      "candidates": 4000,
+      "candidatesPassed": 0,
+      "medianSharpe": 0.7724842682422952,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 1941,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 3035,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 3622,
+          "alone": 0
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 4000,
+          "alone": 7
+        },
+        {
+          "gate": "overfitting",
+          "failed": 3552,
+          "alone": 0
+        },
+        {
+          "gate": "snooping",
+          "failed": 3988,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 3348,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 2971,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 2477,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 2734,
+          "alone": 0
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 0,
+          "alone": 0
+        }
+      ]
+    },
+    {
+      "scenario": "noise-0.5",
+      "edge": false,
+      "studies": 1000,
+      "passed": 0,
+      "rate": 0,
+      "low": 0,
+      "high": 0.0036820838968656695,
+      "tempting": 123,
+      "candidates": 4000,
+      "candidatesPassed": 0,
+      "medianSharpe": 0.678796422140914,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 2226,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 3218,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 3611,
+          "alone": 0
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 4000,
+          "alone": 8
+        },
+        {
+          "gate": "overfitting",
+          "failed": 3388,
+          "alone": 0
+        },
+        {
+          "gate": "snooping",
+          "failed": 3991,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 3478,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 3220,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 2779,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 2086,
+          "alone": 0
+        },
+        {
+          "gate": "market",
+          "failed": 1,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 0,
+          "alone": 0
+        }
+      ]
+    },
+    {
+      "scenario": "noise-models",
+      "edge": false,
+      "studies": 300,
+      "passed": 0,
+      "rate": 0,
+      "low": 0,
+      "high": 0.012220974694293542,
+      "tempting": 7,
+      "candidates": 300,
+      "candidatesPassed": 0,
+      "medianSharpe": 0,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 102,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 151,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 231,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 297,
+          "alone": 0
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 300,
+          "alone": 0
+        },
+        {
+          "gate": "overfitting",
+          "failed": 247,
+          "alone": 0
+        },
+        {
+          "gate": "snooping",
+          "failed": 300,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 278,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 255,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 198,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 47,
+          "alone": 0
+        },
+        {
+          "gate": "market",
+          "failed": 97,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 0,
+          "alone": 0
+        }
+      ]
+    },
+    {
+      "scenario": "drift-1",
+      "edge": false,
+      "studies": 1000,
+      "passed": 0,
+      "rate": 0,
+      "low": 0,
+      "high": 0.0036820838968656695,
+      "tempting": 163,
+      "candidates": 4000,
+      "candidatesPassed": 0,
+      "medianSharpe": 0.753967860189616,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 2352,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 3167,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 3518,
+          "alone": 0
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 3999,
+          "alone": 16
+        },
+        {
+          "gate": "overfitting",
+          "failed": 3156,
+          "alone": 0
+        },
+        {
+          "gate": "snooping",
+          "failed": 3981,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 3433,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 3225,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 2844,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 1539,
+          "alone": 0
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 1,
+          "alone": 1
+        }
+      ]
+    },
+    {
+      "scenario": "momentum-0.5",
+      "edge": true,
+      "studies": 300,
+      "passed": 0,
+      "rate": 0,
+      "low": 0,
+      "high": 0.012220974694293542,
+      "tempting": 134,
+      "candidates": 1200,
+      "candidatesPassed": 0,
+      "medianSharpe": 1.2563205031286557,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 401,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 666,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 914,
+          "alone": 1
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 1198,
+          "alone": 12
+        },
+        {
+          "gate": "overfitting",
+          "failed": 956,
+          "alone": 1
+        },
+        {
+          "gate": "snooping",
+          "failed": 1180,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 829,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 704,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 535,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 756,
+          "alone": 0
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 0,
+          "alone": 0
+        }
+      ]
+    },
+    {
+      "scenario": "momentum-1",
+      "edge": true,
+      "studies": 300,
+      "passed": 12,
+      "rate": 0.04,
+      "low": 0.02083657630641371,
+      "high": 0.06882898818949611,
+      "tempting": 230,
+      "candidates": 1200,
+      "candidatesPassed": 14,
+      "medianSharpe": 1.9957684205532449,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 372,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 544,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 778,
+          "alone": 5
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 1175,
+          "alone": 61
+        },
+        {
+          "gate": "overfitting",
+          "failed": 620,
+          "alone": 1
+        },
+        {
+          "gate": "snooping",
+          "failed": 1072,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 664,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 554,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 456,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 705,
+          "alone": 0
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 5,
+          "alone": 5
+        }
+      ]
+    },
+    {
+      "scenario": "momentum-1.5",
+      "edge": true,
+      "studies": 300,
+      "passed": 74,
+      "rate": 0.24666666666666667,
+      "low": 0.1989370331141307,
+      "high": 0.29947682607416054,
+      "tempting": 293,
+      "candidates": 1200,
+      "candidatesPassed": 86,
+      "medianSharpe": 2.858870486450157,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 392,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 493,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 682,
+          "alone": 21
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 1060,
+          "alone": 122
+        },
+        {
+          "gate": "overfitting",
+          "failed": 224,
+          "alone": 2
+        },
+        {
+          "gate": "snooping",
+          "failed": 876,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 558,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 513,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 444,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 657,
+          "alone": 2
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 28,
+          "alone": 28
+        }
+      ]
+    },
+    {
+      "scenario": "momentum-2",
+      "edge": true,
+      "studies": 300,
+      "passed": 197,
+      "rate": 0.6566666666666666,
+      "low": 0.599924574364888,
+      "high": 0.7102788623088038,
+      "tempting": 300,
+      "candidates": 1200,
+      "candidatesPassed": 257,
+      "medianSharpe": 3.9063561285571193,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 396,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 489,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 599,
+          "alone": 26
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 862,
+          "alone": 119
+        },
+        {
+          "gate": "overfitting",
+          "failed": 48,
+          "alone": 1
+        },
+        {
+          "gate": "snooping",
+          "failed": 706,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 534,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 507,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 442,
+          "alone": 0
+        },
+        {
+          "gate": "tail",
+          "failed": 633,
+          "alone": 12
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 42,
+          "alone": 42
+        }
+      ]
+    },
+    {
+      "scenario": "momentum-3",
+      "edge": true,
+      "studies": 300,
+      "passed": 293,
+      "rate": 0.9766666666666667,
+      "low": 0.9525174349702182,
+      "high": 0.9905684979382055,
+      "tempting": 300,
+      "candidates": 1200,
+      "candidatesPassed": 491,
+      "medianSharpe": 6.004223594635215,
+      "gates": [
+        {
+          "gate": "observations",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "leakage",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "costs",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "net-positive",
+          "failed": 409,
+          "alone": 0
+        },
+        {
+          "gate": "stress",
+          "failed": 486,
+          "alone": 0
+        },
+        {
+          "gate": "plateau",
+          "failed": 555,
+          "alone": 11
+        },
+        {
+          "gate": "deflated-sharpe",
+          "failed": 627,
+          "alone": 19
+        },
+        {
+          "gate": "overfitting",
+          "failed": 4,
+          "alone": 1
+        },
+        {
+          "gate": "snooping",
+          "failed": 598,
+          "alone": 0
+        },
+        {
+          "gate": "periods",
+          "failed": 532,
+          "alone": 0
+        },
+        {
+          "gate": "symbols",
+          "failed": 506,
+          "alone": 0
+        },
+        {
+          "gate": "universe",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "capacity",
+          "failed": 481,
+          "alone": 39
+        },
+        {
+          "gate": "tail",
+          "failed": 595,
+          "alone": 14
+        },
+        {
+          "gate": "market",
+          "failed": 0,
+          "alone": 0
+        },
+        {
+          "gate": "holdout",
+          "failed": 16,
+          "alone": 16
+        }
+      ]
+    }
+  ],
+  "mistakes": [
+    {
+      "mistake": "look-ahead",
+      "describe": "A signal column that is off by one bar.",
+      "gate": "leakage",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 20.755309243458846
+    },
+    {
+      "mistake": "whole-sample-zscore",
+      "describe": "A normalisation over the whole sample.",
+      "gate": "leakage",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 2.288524707518885
+    },
+    {
+      "mistake": "survivors",
+      "describe": "A universe of the symbols that are still listed today.",
+      "gate": "universe",
+      "studies": 100,
+      "caught": 99,
+      "rejected": 100,
+      "medianSharpe": 0.8892993749609748
+    },
+    {
+      "mistake": "free-trading",
+      "describe": "A real effect of one bar, traded for free.",
+      "gate": "costs",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 5.044332239854343
+    },
+    {
+      "mistake": "ignored-costs",
+      "describe": "A weaker effect of one bar with costs, which are larger than it is.",
+      "gate": "net-positive",
+      "studies": 100,
+      "caught": 99,
+      "rejected": 100,
+      "medianSharpe": -1.96493551154157
+    },
+    {
+      "mistake": "searched-grid",
+      "describe": "The best of 200 strategies that hold random signs.",
+      "gate": "deflated-sharpe",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 2.1386642975390977
+    },
+    {
+      "mistake": "bull-market",
+      "describe": "Holding everything in a bull market.",
+      "gate": "market",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 3.4792779957949485
+    },
+    {
+      "mistake": "one-winner",
+      "describe": "One symbol that went up four hundred times while the others halved.",
+      "gate": "symbols",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 1.3732723665089677
+    },
+    {
+      "mistake": "too-large",
+      "describe": "A fortune put through a market of small trades.",
+      "gate": "capacity",
+      "studies": 100,
+      "caught": 100,
+      "rejected": 100,
+      "medianSharpe": 6.323429733201736
+    }
+  ]
+}
