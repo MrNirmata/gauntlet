@@ -246,7 +246,16 @@ describe("the edge of the workspace", () => {
     const seen = { read: 0, wrote: 0, refused: 0 };
     try {
       await once(swapper.stdout, "data");
-      for (let round = 0; round < 400; round += 1) {
+      // On a busy machine 400 rounds can go by without one write in time, and
+      // then nothing was tried yet.
+      const until = performance.now() + 60_000;
+      const isEnough = () =>
+        seen.read > 0 && seen.wrote > 0 && seen.refused > 0;
+      for (
+        let round = 0;
+        round < 400 || (!isEnough() && performance.now() < until);
+        round += 1
+      ) {
         const read = await use("read_file", { path: "dir/secret.txt" });
         expect(read.text).not.toContain("outside");
         const args = { path: "dir/secret.txt", content: "inside" };
