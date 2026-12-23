@@ -1,0 +1,17 @@
+{
+  "servers": {
+    "files": {
+      "command": "node",
+      "args": ["../../test/fixtures/mcp-fs.mjs", "workspace"],
+      "timeout": "10s",
+      "tools": {
+        "read_file": { "effect": "read" },
+        "write_file": { "effect": "write" }
+      }
+    }
+  },
+  "policy": "files.policy",
+  "stateDir": ".gauntlet/files",
+  "lockFile": ".gauntlet/files.lock.json",
+  "approvals": { "wait": "45s", "expires": "10m" }
+}

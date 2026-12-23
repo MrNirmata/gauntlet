@@ -1,4 +1,10 @@
-import { type Command, EXIT, findCommand, runCommand } from "./base/command.ts";
+import {
+  type Command,
+  EXIT,
+  findCommand,
+  formatHelp,
+  runCommand,
+} from "./base/command.ts";
 import { printable } from "./text.ts";
 
 type Group = {
@@ -15,6 +21,11 @@ export const GROUPS: Readonly<Record<string, Group>> = {
     module: "runtime",
     summary: "run an agent that survives a crash, and answer what it asks",
     load: () => import("./runtime/cli.ts"),
+  },
+  guard: {
+    module: "guard",
+    summary: "stand between an MCP client and its servers",
+    load: () => import("./guard/cli.ts"),
   },
   policy: {
     module: "policy",
@@ -70,7 +81,10 @@ export async function runGroup(
   }
   const { commands } = await group.load();
   const command = findCommand(commands, argv);
-  if (command) {
+  const help = argv[1] === "--help" || argv[1] === "-h";
+  // `gauntlet guard` runs by itself and has commands under it. Its help has to
+  // name both.
+  if (command && !(help && command.path.length === 1)) {
     return runCommand(command, argv, {
       stdout: (text) => void stdout.write(text),
       stderr: (text) => void stderr.write(text),
@@ -79,7 +93,7 @@ export async function runGroup(
       signal,
     });
   }
-  const help = argv[1] === "--help" || argv[1] === "-h";
+  if (command) stdout.write(`${formatHelp(command).trimEnd()}\n\n`);
   if (!help && argv.length > 1) {
     stderr.write(`unknown command ${printable(argv.slice(0, 2).join(" "))}\n`);
   }

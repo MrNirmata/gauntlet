@@ -1,0 +1,24 @@
+# One filesystem server. The paths are relative to the directory that the
+# server was started with, and "." is that directory.
+policy "files"
+
+rule read-files {
+  when effect == "read" and args.path within ["."]
+  allow
+  limit 120 per 1m by session
+  timeout 5s
+}
+
+rule write-files {
+  when effect == "write"
+    and args.path within ["."]
+    and size(args.content) <= 64KiB
+  ask "it changes a file"
+}
+
+rule keep-keys {
+  when args.path matches ["**/.env*", "**/*.pem", "**/id_*"]
+  deny "keys stay where they are"
+}
+
+default deny

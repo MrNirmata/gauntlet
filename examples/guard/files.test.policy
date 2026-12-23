@@ -1,0 +1,32 @@
+test "reads a file" {
+  call { tool: "read_file", effect: "read", args: { path: "list.txt" } }
+  expect allow by read-files
+}
+
+test "does not leave the directory" {
+  call { tool: "read_file", effect: "read", args: { path: "a/../../b" } }
+  expect deny by default
+}
+
+test "asks before it writes" {
+  call {
+    tool: "write_file"
+    effect: "write"
+    args: { path: "list.txt", content: "Milk" }
+  }
+  expect ask by write-files
+}
+
+test "does not write outside the directory" {
+  call {
+    tool: "write_file"
+    effect: "write"
+    args: { path: "../list.txt", content: "Milk" }
+  }
+  expect deny by default
+}
+
+test "keeps a key" {
+  call { tool: "read_file", effect: "read", args: { path: "a/.env.local" } }
+  expect deny by keep-keys
+}
