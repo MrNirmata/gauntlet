@@ -189,6 +189,22 @@ describe("paper venue", () => {
     expect(venue.account().balance).toBe(fixed("99992.5"));
   });
 
+  it("does not take a book from the future, which would keep out all that follow", async () => {
+    const { clock, venue, quote } = paper();
+    expect(quote([[99, 1]], [[100, 1]])).toBe(true);
+    const ahead = snapshot(START + 3_600_000, [[49, 1]], [[50, 1]]);
+    expect(venue.push(ahead)).toBe(false);
+    await clock.advance(1000);
+    expect(quote([[98, 1]], [[99, 1]])).toBe(true);
+    expect(venue.book("BTC")?.t).toBe(START + 1000);
+    // Nothing but the future comes, and the market is as stale as without it.
+    await clock.advance(3000);
+    expect(venue.push(ahead)).toBe(false);
+    const placing = venue.place(order("a", "buy", 1, 99, { tif: "ioc" }));
+    await clock.advance(1000);
+    expect((await placing).reject).toBe("halted");
+  });
+
   it("refuses to fill on a stale quote, and starts again on a fresh one", async () => {
     const { clock, venue, quote } = paper();
     const heard: VenueEvent[] = [];

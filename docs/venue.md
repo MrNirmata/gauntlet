@@ -105,7 +105,7 @@ When the market moves through a resting order, the order fills at its own price,
 
 Size that our order takes from a level stays gone for `replenishMs`, 10 seconds by default, although the recording goes on showing it. Beyond that our orders have no effect on the recorded market. A result with orders large enough to move the price means little.
 
-`PaperVenue` halts a market when its last book is older than `maxQuoteAgeMs`. The age is judged when an order arrives. No order, trigger, or liquidation fills until a fresh book comes, and a book that is too old when it gets here does not count.
+`PaperVenue` halts a market when its last book is older than `maxQuoteAgeMs`. The age is judged when an order arrives. No order, trigger, or liquidation fills until a fresh book comes, and a book that is too old when it gets here does not count. Neither does one that is as far ahead of the clock.
 
 ## Candles
 

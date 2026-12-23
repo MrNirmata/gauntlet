@@ -19,6 +19,8 @@ export class Watch {
   // Undefined or absent while there is nothing wrong.
   #differentSince: number | undefined;
   #unreadableSince: number | undefined;
+  // Since the time of the last price that was used, or since the first look
+  // that found none.
   readonly #darkSince = new Map<string, number>();
   #errors: number[] = [];
 
@@ -57,13 +59,15 @@ export class Watch {
     for (const symbol of held) {
       const t = tryRead(() => venue.book(symbol))?.t;
       const mark = tryRead(() => venue.markPrice(symbol));
-      if (t === undefined || mark === undefined || !Number.isFinite(t)) {
-        if (!this.#darkSince.has(symbol)) this.#darkSince.set(symbol, now);
-      } else if (now - t > maxAgeMs) {
-        this.#darkSince.set(symbol, t);
-      } else {
+      const priced = mark !== undefined && Number.isFinite(t) ? t : undefined;
+      if (priced !== undefined && Math.abs(now - priced) <= maxAgeMs) {
         this.#darkSince.delete(symbol);
+        continue;
       }
+      // A price from the future is no fresher than an old one. And a feed
+      // that is always late moves its time forward, so only the first counts.
+      const since = this.#darkSince.get(symbol) ?? now;
+      this.#darkSince.set(symbol, Math.min(since, priced ?? now));
     }
   }
 

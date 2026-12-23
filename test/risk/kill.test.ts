@@ -314,6 +314,47 @@ describe("what engages the switch by itself", () => {
     expect(await refusal(d)).toBe("");
   });
 
+  it.each([
+    ["from the future", () => START + DAY],
+    ["always late, and never the same", (now: number) => now - 10_000],
+  ])("is market data that is %s", async (_name, timeOf) => {
+    const d = await desk();
+    await pass(d.clock, d.gate.submit(d.order()));
+    let wrong = true;
+    const read = d.venue.book.bind(d.venue);
+    d.venue.book = (symbol) => {
+      const book = read(symbol);
+      return book && wrong ? { ...book, t: timeOf(d.clock.now()) } : book;
+    };
+    const tick = async (count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        await d.clock.advance(1000);
+        d.price("BTC", 50_000);
+        await d.gate.tick();
+      }
+    };
+    await tick(45);
+    expect(d.gate.killState().engaged).toBe(false);
+    await tick(20);
+    expect(d.gate.status().kill.causes).toEqual(["stale-data"]);
+    expect(await refusal(d)).toContain("no fresh price of BTC");
+    wrong = false;
+    await tick(1);
+    expect(await refusal(d)).toBe("");
+  });
+
+  it("is not a book from this very millisecond", async () => {
+    const d = await desk();
+    await pass(d.clock, d.gate.submit(d.order()));
+    for (let index = 0; index < 100; index += 1) {
+      await d.clock.advance(1000);
+      d.price("BTC", 50_000);
+      expect(d.venue.book("BTC")?.t).toBe(d.clock.now());
+      await d.gate.tick();
+    }
+    expect(d.gate.killState().engaged).toBe(false);
+  });
+
   it("is an account that cannot be read, only while something is held", async () => {
     const windows = [
       {

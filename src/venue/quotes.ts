@@ -37,8 +37,8 @@ export type QuoteFeedOptions = {
   // Size taken from a level stays gone this long, although the recorded
   // book, which never saw the trade, still shows it.
   readonly replenishMs?: number;
-  // An update older than this is not used, and a market without a newer one
-  // is halted. Absent: a recorded market is never stale.
+  // An update older than this, or this far ahead of the clock, is not used,
+  // and a market without a newer one is halted. Absent: a recorded market is never stale.
   readonly maxAgeMs?: number;
   now(): number;
 };
@@ -121,7 +121,7 @@ export class QuoteFeed {
     this.checkAge();
   }
 
-  // Updates that were too old, out of order, or for a halted market.
+  // Updates that were off in time, out of order, or for a halted market.
   get dropped(): number {
     return this.#dropped;
   }
@@ -158,7 +158,7 @@ export class QuoteFeed {
       case "trade":
         return this.#trade(update.trade);
       case "mark":
-        if (this.#tooOld(update.t)) return false;
+        if (this.#isOff(update.t)) return false;
         this.#exchange.pushMark(update.symbol, update.mark, update.oracle);
         return true;
       case "funding":
@@ -171,7 +171,7 @@ export class QuoteFeed {
   #book(book: BookSnapshot): boolean {
     const quotes = this.#of(book.symbol);
     checkBook(book, quotes.instrument);
-    if (this.#tooOld(book.t)) return false;
+    if (this.#isOff(book.t)) return false;
     if (quotes.at !== undefined && book.t < quotes.at) return false;
     const halted = this.#exchange.haltReason(book.symbol);
     if (halted !== undefined && halted !== STALE) return false;
@@ -212,7 +212,7 @@ export class QuoteFeed {
     if (trade.price <= 0n || trade.price % finestTick(quotes.instrument)) {
       throw new GauntletError("invalid-argument", "a trade at no valid price");
     }
-    if (size <= 0n || this.#tooOld(trade.t)) return false;
+    if (size <= 0n || this.#isOff(trade.t)) return false;
     if (this.#exchange.haltReason(trade.symbol) !== undefined) return false;
     // The print says that better prices than its own were gone by then.
     const hit = trade.side === "buy" ? "sell" : "buy";
@@ -366,8 +366,12 @@ export class QuoteFeed {
     levels.set(price, [...(levels.get(price) ?? []), order]);
   }
 
-  #tooOld(t: number): boolean {
-    return this.#maxAgeMs !== undefined && this.#now() - t > this.#maxAgeMs;
+  // One book from far ahead would be the newest until its time comes. It
+  // would keep out all that follow, and the market would never look stale.
+  #isOff(t: number): boolean {
+    return (
+      this.#maxAgeMs !== undefined && Math.abs(this.#now() - t) > this.#maxAgeMs
+    );
   }
 
   #of(symbol: string): Quotes {
