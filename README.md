@@ -17,6 +17,7 @@ Most agent failures that cost something happen there. The JSON was cut off and r
 | `gauntlet agent`                  | Runs an agent that can be killed at any point and resumed                   | [runtime](docs/runtime.md)                          |
 | `gauntlet eval`                   | Measures an agent over many trials, compares two, and gates a change        | [evals](docs/evals.md)                              |
 | `gauntlet journal`                | Verifies and exports the hash-chained record the rest of it writes          | [journal format](docs/journal-format.md)            |
+| `gauntlet research`               | Tests a trading strategy against its data, and counts every try             | [research](docs/research.md)                        |
 | `gauntlet risk`                   | Checks limits, shows the state of a trading desk, and stops it              | [risk](docs/risk.md)                                |
 | `gauntlet data`, `gauntlet venue` | Market data from Hyperliquid, and a simulated exchange                      | [data](docs/market-data.md), [venue](docs/venue.md) |
 
@@ -133,6 +134,26 @@ gauntlet eval run injection --name my-agent --pass-env MY_KEY -- node my-agent.j
 ```
 
 Each task runs many times, each time in a new world, and the state of that world is graded. The pass rate comes with an interval, and `eval compare` and `eval gate` say when there is not enough evidence. `eval audit` checks the graders by doing the damage they are meant to catch. There are no results of a real model in this repository, because none were measured.
+
+## Say no to a backtest
+
+`gauntlet research` puts a strategy through 16 gates and writes every configuration it tried to a ledger. The study in this repository runs five strategies over ten Hyperliquid perps and rejects all of them:
+
+| Strategy        | Sharpe ratio after costs, best of its grid | Verdict  |
+| --------------- | ------------------------------------------ | -------- |
+| `xs-momentum`   | 2.92                                       | rejected |
+| `ts-momentum`   | 1.92                                       | rejected |
+| `ml-ranker`     | -0.78                                      | rejected |
+| `funding-carry` | -1.80                                      | rejected |
+| `reversal`      | -7.74                                      | rejected |
+
+A ratio of 2.92 looks like something to trade. It comes from 0.37 years, and the best of 38 worthless configurations is expected to show about 3.6 over that stretch. On 3300 simulated markets with nothing to find, no strategy passed. The price is power: of the studies with a real effect of 1 per symbol, 4% passed. [The page](docs/research.md) has the rest, with what weakens the study.
+
+From a checkout, this computes the evidence again and compares it:
+
+```sh
+gauntlet research verify studies/hyperliquid-1h/study.json
+```
 
 ## Use it from code
 

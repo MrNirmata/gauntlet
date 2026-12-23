@@ -11,6 +11,7 @@ src/cli.ts, src/commands.ts      run, scan, and the words that load a module
 
 risk          limits, kill switch, reconciliation
 evals         trials, graders, comparison, gates
+research      backtests, the ledger of trials, the gates that say no
 
 guard         the MCP gateway
 

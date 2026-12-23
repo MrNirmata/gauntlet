@@ -53,6 +53,10 @@
       "types": "./dist/policy/index.d.ts",
       "import": "./dist/policy/index.js"
     },
+    "./research": {
+      "types": "./dist/research/index.d.ts",
+      "import": "./dist/research/index.js"
+    },
     "./risk": {
       "types": "./dist/risk/index.d.ts",
       "import": "./dist/risk/index.js"

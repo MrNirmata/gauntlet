@@ -43,6 +43,11 @@ export const GROUPS: Readonly<Record<string, Group>> = {
     summary: "verify, read, and export the record of what was done",
     load: () => import("./journal/cli.ts"),
   },
+  research: {
+    module: "research",
+    summary: "test a trading strategy, and count every try",
+    load: () => import("./research/cli.ts"),
+  },
   risk: {
     module: "risk",
     summary: "check limits, see the state of a desk, and stop it",

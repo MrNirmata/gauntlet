@@ -7,6 +7,7 @@
 - `gauntlet agent` runs an agent whose runs can be killed at any point and resumed, with approvals, limits over a whole tree of runs, a queue, and a worker. See `docs/runtime.md`.
 - `gauntlet journal` verifies, exports, and archives the hash-chained journal the other commands write. See `docs/journal-format.md`.
 - `gauntlet eval` measures an agent over repeated trials, with intervals, comparisons, and a gate. It comes with the suites `tool-discipline` and `injection`. No results of a real model are published. See `docs/evals.md`.
+- `gauntlet research` backtests strategies, keeps a ledger of every configuration tried, and holds the best of them to 16 gates. The study on Hyperliquid data in `studies/` rejects all five strategies. See `docs/research.md`.
 - `gauntlet risk` checks limits files, shows the state of a desk, and engages its kill switch. See `docs/risk.md`.
 - `gauntlet data` fetches and verifies market data, and `gauntlet venue` runs a simulated exchange. Nothing here can place a real order. See `docs/market-data.md` and `docs/venue.md`.
 - The package has an entry point for each module, such as `@mrnirmata/gauntlet/policy`. There is still no runtime dependency.
