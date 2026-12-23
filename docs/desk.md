@@ -180,4 +180,4 @@ A replay writes to a stream that is marked as one. A live desk refuses to contin
 - A desk that was off for more than 5,000 bars needs a newer dataset, because the exchange does not keep more.
 - The digest of a bundle shows that somebody changed it and forgot the digest. It does not show who made it. Whoever edits a bundle can compute the digest again, and `promote` accepts the result. `gauntlet research verify` runs the study again from its data and compares every field. The trial count and the holdout openings are not in the data. They come from the ledger of the study, and with `--without-ledger` they are believed as the bundle gives them. `promote` does not run this check, so run it first.
 - The bundle does not hold the splits or the choice of symbols of its study. `firstBar` is taken from the desk file, and nothing checks it against the evidence.
-- A book message that does not decode is dropped, and the book gets old. On 23 December 2026 this happened several times a minute for STRK, whose sizes came with more than 8 decimals.
+- A book message that does not decode is dropped, and the book gets old.

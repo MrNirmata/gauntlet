@@ -1,5 +1,5 @@
 import { GauntletError, messageOf } from "../base/errors.ts";
-import { type Fixed, fixed } from "../base/fixed.ts";
+import { FIXED_DECIMALS, type Fixed, fixed } from "../base/fixed.ts";
 import { isRecord } from "../base/json.ts";
 import { type CandleInterval, HOUR_MS, intervalMs } from "./interval.ts";
 import type {
@@ -48,6 +48,7 @@ export type PredictedFunding = {
 };
 
 const DECIMAL = /^-?\d{1,30}(?:\.\d{1,30})?$/;
+const LAST_DECIMAL = new RegExp(`(\\.\\d{${FIXED_DECIMALS}})\\d+$`);
 const MAX_NAME = 64;
 // "Order must have minimum value of $10", from the exchange's error list. The
 // meta response does not carry it.
@@ -109,6 +110,17 @@ function readFixed(value: unknown, where: string): Fixed {
     throw new GauntletError("corrupt", `${where}: ${messageOf(error)}`);
   }
   return units > 0n ? units : wrong(where, "above zero");
+}
+
+// The size of a level is a sum the exchange makes with floats, and now and then
+// it shows: 1648516.1000000001. What is past the last decimal is cut off, so
+// the book is never deeper here than there. A price has no such excuse.
+function readLevelSize(value: unknown, where: string): Fixed {
+  const cut =
+    typeof value === "string" && DECIMAL.test(value)
+      ? value.replace(LAST_DECIMAL, "$1")
+      : value;
+  return readFixed(cut, where);
 }
 
 export function decodeMeta(value: unknown): PerpListing[] {
@@ -268,7 +280,7 @@ function decodeLevels(value: unknown, where: string): BookLevel[] {
     const row = readObject(item, `${where}[${index}]`);
     return {
       price: readFixed(row.px, `${where}[${index}].px`),
-      size: readFixed(row.sz, `${where}[${index}].sz`),
+      size: readLevelSize(row.sz, `${where}[${index}].sz`),
     };
   });
 }

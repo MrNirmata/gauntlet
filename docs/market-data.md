@@ -53,6 +53,7 @@ A buffer holds 1024 events unless told otherwise. When it is full the oldest go,
 A candle is sent with `closed` set once the next one has started and no drop came in between. In a run of eight minutes, all 26 candles that were called closed were equal to what the info endpoint gave later. A minute without a trade is not sent at all, and shows as `skipped`. The info endpoint has a flat candle there.
 
 - `l2Book` has two speeds. `depth: "fast"` gives 5 levels a side about twice a second. `depth: "full"` gives 20 levels, and came about every 18 seconds. The documentation says half a second and does not have the switch.
+- The size of a level can carry the noise of a float, such as `1648516.1000000001`. It is cut at the eighth decimal. A price like that is refused.
 - A `trades` subscription with an unknown symbol makes the server close the connection without an answer. The stream finds out which one it was, gives it up after three times, and keeps the others.
 - The server closes a connection after 60 seconds without a message. The stream sends a ping after 20 quiet seconds and gives the connection up after 45.
 
