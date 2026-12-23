@@ -63,6 +63,8 @@ describe("the business world", () => {
         if (!/refund|stock|ship|cancel/.test(tool.spec.name)) continue;
         await tool.execute(args, {
           runId: "r",
+          session: "r",
+          untrusted: false,
           callId: "c",
           idempotencyKey: "k",
           signal: new AbortController().signal,

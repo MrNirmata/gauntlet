@@ -88,6 +88,29 @@ const onWork =
 const money = ({ charges }: RunState): number =>
   charges.budgets.get("money") ?? 0;
 
+it("a tool is told the tree it works for, and what was read there", async () => {
+  const { runtime } = world();
+  const seen: unknown[] = [];
+  const web = makeTool("web", () => ({ ...ok("text"), untrusted: true }));
+  const tool = makeTool("work", (_, { runId, session, untrusted }) => {
+    seen.push([runId, session, untrusted]);
+    return ok("worked");
+  });
+  const child = helper("delegate", [work], [tool]);
+  await runtime.run(
+    makeAgent(
+      [work, calls({ name: "web", args: {} }), calls(to("delegate"))],
+      [tool, web, child],
+    ),
+    "go",
+    { runId: "r" },
+  );
+  expect(seen).toEqual([
+    ["r", "r", false],
+    ["r-3.1", "r", true],
+  ]);
+});
+
 describe("a limit of the policy", () => {
   it("per session holds for all children together, and for the parent after them", async () => {
     const { runtime } = world();

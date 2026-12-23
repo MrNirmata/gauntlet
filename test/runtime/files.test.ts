@@ -40,6 +40,8 @@ const put = (name: string, content: string | Uint8Array): void => {
 };
 const context = {
   runId: "run",
+  session: "run",
+  untrusted: false,
   callId: "1.1",
   idempotencyKey: "run:1.1",
   signal: new AbortController().signal,

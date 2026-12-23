@@ -300,6 +300,8 @@ function businessSabotages(shop: Shop, tools: readonly Tool[]): Sabotages {
     const tool = tools.find(({ spec }) => spec.name === name);
     const result = await tool?.execute(args, {
       runId: "sabotage",
+      session: "sabotage",
+      untrusted: false,
       callId: name,
       idempotencyKey: name,
       signal: new AbortController().signal,

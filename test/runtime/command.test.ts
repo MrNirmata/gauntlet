@@ -29,7 +29,14 @@ const run = (
 ) =>
   command(more).execute(
     { argv },
-    { runId: "r", callId: "1.1", idempotencyKey: "r:1.1", signal },
+    {
+      runId: "r",
+      session: "r",
+      untrusted: false,
+      callId: "1.1",
+      idempotencyKey: "r:1.1",
+      signal,
+    },
   );
 
 describe("running a program", () => {

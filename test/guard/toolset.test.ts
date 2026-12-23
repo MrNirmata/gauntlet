@@ -14,17 +14,25 @@ import {
 } from "./support.ts";
 
 const string = { type: "string" };
+const RULES = 'rule most { when tool in ["look", "put"] allow timeout 50ms }';
 
-function context(idempotencyKey: string, runId = "r1"): ToolContext {
+function context(
+  idempotencyKey: string,
+  runId = "r1",
+  more: Partial<ToolContext> = {},
+): ToolContext {
   return {
     runId,
+    session: runId,
+    untrusted: false,
+    ...more,
     callId: idempotencyKey,
     idempotencyKey,
     signal: new AbortController().signal,
   };
 }
 
-async function toolset(dir = tempDir(), answers = true) {
+async function toolset(dir = tempDir(), answers = true, rules = RULES) {
   const server = new FakeServer(
     [
       tool("look", { path: string }),
@@ -38,11 +46,10 @@ async function toolset(dir = tempDir(), answers = true) {
   );
   const { gateway } = await openGateway({
     dir,
-    policy: policyFile(
-      dir,
-      'rule most { when tool in ["look", "put"] allow timeout 50ms }',
-    ),
+    policy: policyFile(dir, rules),
     servers: { shop: server },
+    // So that a session is clean until something else is read.
+    serverConfig: { tools: { put: { trusted: true } } },
   });
   const tools = await mcpToolset({ gateway });
   const named = (name: string): Tool => {
@@ -54,6 +61,25 @@ async function toolset(dir = tempDir(), answers = true) {
 }
 
 describe("tools for the runtime", () => {
+  test("count for a child run what its parent did and read", async () => {
+    const { server, named } = await toolset(
+      tempDir(),
+      true,
+      `rule put { when tool == "put" and not tainted allow limit 2 per 1h by session }`,
+    );
+    const put = (key: string, runId: string, more?: Partial<ToolContext>) =>
+      named("put").execute({ path: "a" }, context(key, runId, more));
+    const tree = { session: "r1" };
+    expect((await put("a", "r1")).isError).toBe(false);
+    expect((await put("b", "r1-1.1", tree)).isError).toBe(false);
+    expect((await put("c", "r1-1.2", tree)).isError).toBe(true);
+    // Something the gateway never saw, such as a web page.
+    const read = await put("d", "r2", { untrusted: true });
+    expect(read.isError).toBe(true);
+    expect((await put("e", "r2-1.1", { session: "r2" })).isError).toBe(true);
+    expect(server.calls).toHaveLength(2);
+  });
+
   test("run through the same pipeline, and a run is a session", async () => {
     const { gateway, server, named } = await toolset();
     expect(named("look")).toMatchObject({ effect: "read", inDoubt: "retry" });

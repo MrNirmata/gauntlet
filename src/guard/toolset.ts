@@ -1,4 +1,4 @@
-import { GauntletError } from "../base/errors.ts";
+import { GauntletError, messageOf } from "../base/errors.ts";
 import { isRecord, type Json, type JsonObject } from "../base/json.ts";
 import type { Tool, ToolContext, ToolResult } from "../runtime/types.ts";
 import type { CatalogTool } from "./catalog.ts";
@@ -14,14 +14,21 @@ export type ToolsetOptions = {
 };
 
 // The tools behind a gateway, for the agent runtime in this repository. Each
-// call takes the same way as one from a client. A run is a session.
+// call takes the same way as one from a client. A run is a session, together
+// with the runs it starts.
 export async function mcpToolset(
   options: ToolsetOptions,
 ): Promise<readonly Tool[]> {
   const { gateway } = options;
   const principal = options.principal ?? gateway.config.principal;
-  const sessionOf = (runId: string): Session =>
-    gateway.sessions.open(`run-${runId}`, principal, "gauntlet runtime");
+  const sessionOf = ({ session, untrusted }: ToolContext): Session => {
+    const id = `run-${session}`;
+    const found = gateway.sessions.open(id, principal, "gauntlet runtime");
+    // The gateway sees what comes from its own servers. This run may have read
+    // a web page as well.
+    if (untrusted && !found.tainted) taint(found);
+    return found;
+  };
   const tools = await gateway.tools();
   return tools.map((tool): Tool => {
     const reads = tool.effect === "read";
@@ -29,13 +36,13 @@ export async function mcpToolset(
       spec: specOf(tool),
       effect: tool.effect,
       inDoubt: reads ? "retry" : "reconcile",
-      async execute(args, { runId, idempotencyKey, signal }) {
-        const session = sessionOf(runId);
+      async execute(args, context) {
+        const { idempotencyKey: key, signal } = context;
         const { result } = await gateway.pipeline.call(
-          session,
+          sessionOf(context),
           tool.exposed,
           args,
-          { signal, key: idempotencyKey },
+          { signal, key },
         );
         return resultOf(result);
       },
@@ -44,6 +51,15 @@ export async function mcpToolset(
         : { reconcile: (_args, context) => lookBack(gateway, context) }),
     };
   });
+}
+
+// Nothing was sent yet when this fails, and the runtime is told so.
+function taint(session: Session): void {
+  try {
+    session.taint();
+  } catch (error) {
+    throw new GauntletError("denied", messageOf(error), { cause: error });
+  }
 }
 
 function specOf(tool: CatalogTool): Tool["spec"] {
@@ -89,9 +105,9 @@ function textOf(block: JsonObject): string {
 // not happen, or that it did and how it ended, and not what it returned.
 async function lookBack(
   gateway: Gateway,
-  { runId, idempotencyKey }: ToolContext,
+  { session, idempotencyKey }: ToolContext,
 ): Promise<ToolResult | undefined> {
-  const seen = await gateway.lookBack(`run-${runId}`, idempotencyKey);
+  const seen = await gateway.lookBack(`run-${session}`, idempotencyKey);
   if (seen === "none") return undefined;
   if (seen === "unknown") {
     throw new GauntletError(

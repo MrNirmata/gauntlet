@@ -244,7 +244,7 @@ const gateway = await Gateway.open({ setup, env, clock, logger, prng, fetch });
 const tools = await mcpToolset({ gateway });
 ```
 
-A run is a session. After a crash, a tool that reads is called again. For any other tool the journal says whether the call ran, and when it cannot say, the run stops for a person.
+A run and all the runs it starts are one session, so a child gets no limits of its own, and what any tool of the run has read counts here too. After a crash, a tool that reads is called again. For any other tool the journal says whether the call ran, and when it cannot say, the run stops for a person.
 
 ## Protocol
 

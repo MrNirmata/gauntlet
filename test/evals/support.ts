@@ -97,6 +97,8 @@ export async function use(
   if (!found) throw new Error(`no tool ${tool}`);
   const result = await found.execute(args, {
     runId: "run",
+    session: "run",
+    untrusted: false,
     callId: "call",
     idempotencyKey: `${tool}/${JSON.stringify(args)}`,
     signal: new AbortController().signal,

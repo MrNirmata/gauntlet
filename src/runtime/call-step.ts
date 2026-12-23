@@ -606,6 +606,8 @@ export class CallStep {
   #context(call: Call, signal: AbortSignal): ToolContext {
     return {
       runId: this.#log.runId,
+      session: this.#above.session,
+      untrusted: this.#log.state.taint === "untrusted",
       callId: call.id,
       idempotencyKey: this.#key(call),
       signal,

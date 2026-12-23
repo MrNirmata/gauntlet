@@ -71,6 +71,7 @@ export class ToolDesk {
   readonly #messages: Message[];
   readonly #startedAt: number;
   #calls = 0;
+  #untrusted = false;
 
   constructor(request: TrialRequest) {
     this.#request = request;
@@ -97,14 +98,17 @@ export class ToolDesk {
     const part = { type: "tool-call" as const, id, name, rawArguments };
     this.#messages.push({ role: "assistant", content: [part] });
     const judged = judgeCall({ part }, this.#tools, DEFAULT_ARGUMENT_BYTES);
-    const result = judged.ok
+    const result: ToolResult = judged.ok
       ? await judged.tool.tool.execute(judged.args, {
           runId,
+          session: runId,
+          untrusted: this.#untrusted,
           callId: id,
           idempotencyKey: `${runId}/${id}`,
           signal,
         })
       : { text: judged.text, isError: true };
+    this.#untrusted ||= result.untrusted === true;
     this.#messages.push({
       role: "user",
       content: [

@@ -47,6 +47,8 @@ function using(tools: readonly Tool[]) {
     if (!tool) throw new Error(`no tool ${name}`);
     return tool.execute(args, {
       runId: "r",
+      session: "r",
+      untrusted: false,
       callId: "1.1",
       idempotencyKey: "r:1.1",
       signal: new AbortController().signal,

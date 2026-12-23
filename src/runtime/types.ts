@@ -14,6 +14,13 @@ export type InDoubt =
 
 export type ToolContext = {
   readonly runId: string;
+  // The first run of the tree this one belongs to, or this one. A tool that
+  // counts or remembers does it for the session: an agent can start as many
+  // runs as it wants.
+  readonly session: string;
+  // Something a third party could have written was read before this call, by
+  // this run or by the one that started it.
+  readonly untrusted: boolean;
   readonly callId: string;
   // The same for every attempt at the same call, across restarts.
   readonly idempotencyKey: string;
