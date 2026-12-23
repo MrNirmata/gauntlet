@@ -19,6 +19,7 @@ import {
   state,
   table,
   time,
+  word,
 } from "./format.ts";
 import { link, type Params, type Ui, type View } from "./router.ts";
 import { type Child, type Element, h, type Loose } from "./tree.ts";
@@ -65,7 +66,7 @@ function journalsPage(rows: readonly SourceInfo[]): readonly Child[] {
                     "bad",
                     row.problem,
                     ". Look closer with ",
-                    mono(`gauntlet journal verify ${row.dir}`),
+                    mono(`gauntlet journal verify ${word(row.dir, "journal")}`),
                   ),
           })),
         ),

@@ -477,4 +477,53 @@ describe("a live desk from the command line", () => {
     expect(report.out).not.toMatch(/^stage/m);
     expect(report.out).toMatch(/1 written, 1 approved, 0 refused/);
   });
+
+  it("does not give an agent a clean session for starting its server again", async () => {
+    const policy = path.join(dir, "clean.policy");
+    await writeFile(
+      policy,
+      `policy "clean"
+rule order {
+  when tool == "propose_order" and tainted
+  deny "it has read something"
+}
+default allow
+`,
+    );
+    const serveOnce = async (name: string, args: object, more: string[]) => {
+      const stdin = new PassThrough();
+      const stdout = new PassThrough();
+      let heard = "";
+      stdout.on("data", (chunk: Buffer) => {
+        heard += chunk.toString();
+      });
+      const serve = start(
+        [
+          ...["mcp", "--agent", "scout", "--policy", policy, ...more],
+          ...["--journal", "again", ...live],
+        ],
+        { stdin, stdout },
+      );
+      const send = (id: number, method: string, params: object) =>
+        stdin.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`,
+        );
+      send(1, "initialize", { protocolVersion: "2025-11-25" });
+      send(2, "tools/call", { name, arguments: args });
+      await until(() => heard.split("\n").length > 2);
+      stdin.end();
+      expect((await ending(serve)).code).toBe(0);
+      return heard;
+    };
+    const order = {
+      ...{ client_id: "o", symbol: "AAA", side: "buy", size: "10" },
+      ...{ price: "99", time_in_force: "ioc", reduce_only: false },
+    };
+    await serveOnce("read_market", {}, []);
+    const again = await serveOnce("propose_order", order, []);
+    expect(again).toContain("it has read something");
+    const other = ["--session", "new"];
+    const fresh = await serveOnce("propose_order", order, other);
+    expect(fresh).not.toContain("it has read something");
+  });
 });

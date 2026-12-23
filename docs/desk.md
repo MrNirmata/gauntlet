@@ -124,6 +124,8 @@ gauntlet desk mcp --agent scout --policy examples/desk/agents.policy --limits ex
 
 Sizes and prices are decimal strings. A number, an exponent, or a sign is not taken. A refusal lists every check that failed, of the policy and of the gate, so that one correction can be enough.
 
+The session of an agent on `desk mcp` goes on after a restart, with its limits and with the mark that it has read something from outside. So an agent that can start its own server gains nothing by it. When you start an agent with an empty context, give it another `--session`.
+
 An agent has to name each order with a `client_id`. The same id with the same order gives the first answer again and no second order. The same id with another order is refused. Two agents can use the same id without meeting.
 
 An order is written down before the gate sees it, and in between a process can stop, a policy can be replaced, or the session can read something. So the policy is asked until its answer is the one in the journal, and only an answer that leaves nothing to write lets the order go to the gate. The gate looks at the kill switch when it takes the order and again when its decision is written. An order that is turned down in between, or that was cut off by a crash, stays in the journal as one that was not sent. The same id asks for it again, and then the policy, the session, and the other orders are looked at as they are now. There is no second `order` record. When another rule or another version of the policy lets it through, an `admitted` record says which.

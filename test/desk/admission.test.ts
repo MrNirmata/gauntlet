@@ -439,3 +439,39 @@ it("does not forget who is busy because many new sessions come", () => {
   }
   expect(quote().problems.map((item) => item.check)).toEqual(["policy-limit"]);
 });
+
+describe("a request that is turned down with the id of an order on its way", () => {
+  const bad = { client_id: "other", clientId: "one", size: 1 };
+
+  it.each([
+    ["one of the wrong form", bad],
+    ["one for another size", { client_id: "one", size: "20" }],
+  ])("%s does not make the order one that was never sent", async (_, more) => {
+    const world = new World();
+    const broken = around(world.journal, "answer", {
+      before() {
+        throw new Error("the disk is gone");
+      },
+    });
+    const first = await agentWorld({ world, journal: broken, policy: OPEN });
+    const order = first.order({ client_id: "one" });
+    await first.call("propose_order", order).catch(() => {});
+    const held = first.venue.account().positions[0]?.size;
+    expect(held).toBe(fixed("10"));
+    const refused = await first.call("propose_order", {
+      ...(order as object),
+      ...more,
+    });
+    expect(refused.ok).toBe(false);
+    // The same process, and then one that starts from the journal.
+    const same = await first.call("propose_order", order);
+    expect(same.data).toMatchObject({ status: "unanswered" });
+    expect(first.venue.account().positions[0]?.size).toBe(held);
+    const sent = await first.events("admitted");
+    const next = await agentWorld({ world, policy: OPEN });
+    const again = await next.call("propose_order", order);
+    expect(again.data).toMatchObject({ status: "filled", filled: "10" });
+    expect(sent).toEqual([]);
+    expect(await next.events("admitted")).toEqual([]);
+  });
+});

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { Prng } from "../../src/base/prng.ts";
 import { equityChart, ticks } from "../../src/console/page/chart.ts";
@@ -8,6 +9,7 @@ import {
   count,
   lasting,
   timeText,
+  word,
 } from "../../src/console/page/format.ts";
 import {
   type Child,
@@ -202,4 +204,27 @@ describe("a chart", () => {
       "No equity is recorded yet.",
     );
   });
+});
+
+describe("a name in a command to copy", () => {
+  it.each([
+    "main",
+    "/home/ann/my journals/desk",
+    "x; touch owned",
+    "$(touch owned)",
+    "`touch owned`",
+    "it's; touch owned",
+    "a\\' ; touch owned",
+    "é & touch owned",
+  ])("is one word to a shell: %s", (name) => {
+    const args = ["-c", `printf '[%s]' ${word(name, "name")}`];
+    expect(execFileSync("/bin/sh", args, { encoding: "utf8" })).toBe(
+      `[${name}]`,
+    );
+  });
+
+  it.each(["", "--by", "a\nb", "a\u202eb", "a\u001b[2J", "a\u2028b"])(
+    "is left out when a person cannot see it for what it is: %j",
+    (name) => expect(word(name, "name")).toBe("<name>"),
+  );
 });

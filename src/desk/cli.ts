@@ -625,6 +625,13 @@ export function deskCommands(deps: DeskDeps): readonly Command[] {
           required: true,
         },
         {
+          name: "session",
+          type: "string",
+          value: "<name>",
+          describe:
+            "another one for an agent that starts with an empty context, default main",
+        },
+        {
           name: "policy",
           type: "string",
           value: "<file>",
@@ -654,7 +661,9 @@ export function deskCommands(deps: DeskDeps): readonly Command[] {
             policy: loaded.policy,
             caller: {
               principal: context.string("agent") ?? "",
-              session: `mcp-${context.clock.now()}`,
+              // The same after a restart. Whoever can start this again must
+              // not get a clean session and new limits by it.
+              session: `mcp-${context.string("session") ?? "main"}`,
             },
             input: deps.stdin(),
             output: deps.stdout(),

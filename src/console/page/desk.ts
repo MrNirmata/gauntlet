@@ -25,6 +25,7 @@ import {
   state,
   table,
   time,
+  word,
 } from "./format.ts";
 import { link, type Params, type Ui, type View } from "./router.ts";
 import { type Child, type Element, h, type Loose } from "./tree.ts";
@@ -174,7 +175,7 @@ function killForm(data: DeskView, ui: Ui): Loose {
   const { source, name, kill } = data.desk;
   const key = `kill ${source} ${name}`;
   const reason = ui.draft(key).trim();
-  const release = `gauntlet risk release ${data.dir} --name ${name} --by <person>`;
+  const release = `gauntlet risk release ${word(data.dir, "journal")} --name ${word(name, "name")} --by <person>`;
   if (kill.engaged) {
     return [
       data.holding.length > 0

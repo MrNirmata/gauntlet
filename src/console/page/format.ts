@@ -4,6 +4,16 @@ import { type Element, h, type Loose, on } from "./tree.ts";
 
 // How one value looks, wherever it is shown.
 
+// A word of a command that a person will copy. Names and directories come from
+// a journal, so a shell must not read anything into them. One with a character
+// that does not show, or that a command would take for an option, is not put
+// into a command at all.
+export function word(text: string, what: string): string {
+  if (text === "" || /^-|[\p{C}\p{Zl}\p{Zp}]/u.test(text)) return `<${what}>`;
+  if (/^[\w@%+=:,./-]+$/.test(text)) return text;
+  return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
 const two = (value: number): string => String(value).padStart(2, "0");
 
 // UTC, as the risk day and the command line have it. The head of the page says

@@ -444,7 +444,11 @@ export class AgentDesk {
       "propose_order",
       { ...proposal },
       [...problems, ...found],
-      { ...(policy === undefined ? {} : { policy }), decision: decision.id },
+      {
+        ...(policy === undefined ? {} : { policy }),
+        decision: decision.id,
+        ...(this.#known.get(order.clientId) ? { unsent: true } : {}),
+      },
     );
   }
 
@@ -595,7 +599,11 @@ export class AgentDesk {
     tool: string,
     request: Json,
     problems: readonly Problem[],
-    more: { readonly policy?: PolicyAnswer; readonly decision?: string } = {},
+    more: {
+      readonly policy?: PolicyAnswer;
+      readonly decision?: string;
+      readonly unsent?: true;
+    } = {},
   ): Promise<Answer> {
     const clientId =
       typeof request === "object" && request !== null && "clientId" in request

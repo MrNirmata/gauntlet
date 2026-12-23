@@ -64,10 +64,9 @@ export class AgentOrders {
       });
       return;
     }
-    if (event.type === "refused" && event.clientId !== undefined) {
+    if (event.type === "refused" && event.unsent) {
       const id = `agent/${event.principal}/${event.clientId}`;
       const known = this.#known.get(id);
-      // Turned down between the record of the order and the gate.
       if (known?.state === "sending") {
         this.#remember(id, { ...known, state: "unsent" });
       }

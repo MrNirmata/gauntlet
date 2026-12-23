@@ -170,6 +170,9 @@ export type DeskEvent =
       readonly principal: string;
       readonly tool: string;
       readonly clientId?: string;
+      // The order with this id is written down, and the gate never got it. A
+      // request can name the id of any order, so the id alone says nothing.
+      readonly unsent?: true;
       readonly problems: readonly Problem[];
       // What was asked for, cut to a length.
       readonly request: string;
@@ -374,6 +377,7 @@ const BODIES: Bodies = {
     principal: string(),
     tool: string(),
     clientId: optional(string()),
+    unsent: optional(literal(true)),
     problems: array(problem),
     request: string(),
     policy: optional(policy),
