@@ -14,7 +14,9 @@ const LAYERS: readonly (readonly string[])[] = [
   ["base"],
   ["stats", "journal", "market", "policy", "models", "adapters", "scenarios"],
   ["venue", "scan"],
-  ["runtime", "guard"],
+  ["runtime"],
+  // It can hand its tools to an agent, in the form the runtime takes them.
+  ["guard"],
   ["risk", "evals", "research"],
   ["desk"],
   ["console"],

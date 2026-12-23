@@ -44,6 +44,10 @@
       "types": "./dist/policy/index.d.ts",
       "import": "./dist/policy/index.js"
     },
+    "./risk": {
+      "types": "./dist/risk/index.d.ts",
+      "import": "./dist/risk/index.js"
+    },
     "./stats": {
       "types": "./dist/stats/index.d.ts",
       "import": "./dist/stats/index.js"
