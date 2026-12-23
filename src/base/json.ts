@@ -18,15 +18,27 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// An object literal or what a JSON parser makes, from any realm. A Date, a
+// Map, and an instance of a class are not.
+export function isPlainObject(
+  value: unknown,
+): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+
 const STRICT: JsonOptions = {
   allowTrailingCommas: false,
   rejectDuplicateKeys: true,
   maxDepth: 128,
+  rejectInexactNumbers: true,
 };
 
 // JSON.parse keeps the last of two equal keys. A proxy that checks one of
 // them and forwards text in which another reader picks the other has checked
-// nothing. This parser refuses the text instead.
+// nothing. This parser refuses the text instead, and a number that a double
+// would change.
 export function parseJson(
   text: string,
   options: Partial<JsonOptions> = {},
@@ -39,7 +51,8 @@ export function parseJson(
 // RFC 8785, JSON Canonicalization Scheme. Object keys are ordered by UTF-16
 // code unit, numbers are written the way ECMAScript writes them, and there is
 // no white space. Two equal values have one text, so a digest of the text
-// identifies the value.
+// identifies the value. What is not a JSON value is refused: every Date and
+// every Map would have the text {}, and one digest.
 export function canonicalJson(value: unknown): string {
   return write(value, 0);
 }
@@ -79,7 +92,14 @@ function write(value: unknown, depth: number): string {
       );
   }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => write(item, depth + 1)).join(",")}]`;
+    // Array.from visits a hole, which map skips, and undefined is refused.
+    return `[${Array.from(value, (item) => write(item, depth + 1)).join(",")}]`;
+  }
+  if (!isPlainObject(value)) {
+    throw new GauntletError(
+      "invalid-argument",
+      "only plain objects have a JSON representation",
+    );
   }
   const record = value as Record<string, unknown>;
   const parts: string[] = [];

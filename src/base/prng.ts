@@ -1,3 +1,5 @@
+import { GauntletError } from "./errors.ts";
+
 // xoshiro128** seeded through splitmix32. Math.random cannot be seeded, and a
 // study that cannot be run again with the same draws is an anecdote.
 export class Prng {
@@ -8,7 +10,11 @@ export class Prng {
   #spare: number | undefined;
   readonly #seed: number;
 
+  // A numeric seed counts modulo 2^32.
   constructor(seed: number | string) {
+    if (typeof seed === "number" && !Number.isInteger(seed)) {
+      throw invalid(`seed ${seed} is not an integer`);
+    }
     this.#seed = typeof seed === "string" ? hashSeed(seed) : seed >>> 0;
     let state = this.#seed;
     const next = (): number => {
@@ -47,7 +53,7 @@ export class Prng {
   // low values.
   int(bound: number): number {
     if (!Number.isInteger(bound) || bound <= 0 || bound > 0x100000000) {
-      throw new RangeError(`bound ${bound} is not in [1, 2^32]`);
+      throw invalid(`bound ${bound} is not in [1, 2^32]`);
     }
     const limit = 0x100000000 - (0x100000000 % bound);
     for (;;) {
@@ -87,7 +93,7 @@ export class Prng {
   }
 
   pick<T>(items: readonly T[]): T {
-    if (items.length === 0) throw new RangeError("pick from an empty list");
+    if (items.length === 0) throw invalid("pick from an empty list");
     return items[this.int(items.length)] as T;
   }
 
@@ -104,10 +110,15 @@ export class Prng {
 
   // A stream that depends on the seed and the label and not on how many
   // draws were made before. Adding a draw in one part of a simulation then
-  // leaves every other part as it was.
+  // leaves every other part as it was. The new seed has 32 bits, so among
+  // 100,000 labels about one pair shares a stream.
   fork(label: string): Prng {
     return new Prng(`${this.#seed}/${label}`);
   }
+}
+
+function invalid(message: string): GauntletError {
+  return new GauntletError("invalid-argument", message);
 }
 
 function rotl(value: number, bits: number): number {

@@ -55,14 +55,22 @@ export function isGauntletError(
 }
 
 export function messageOf(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return message.length > 0 ? message : "unknown error";
+  // Anything can be thrown, and an object without a prototype has no text.
+  try {
+    const message = error instanceof Error ? error.message : String(error);
+    if (typeof message === "string" && message.length > 0) return message;
+  } catch {}
+  return "unknown error";
 }
 
 export function toGauntletError(error: unknown): GauntletError {
   if (error instanceof GauntletError) return error;
   if (error instanceof Error && error.name === "AbortError") {
     return new GauntletError("cancelled", messageOf(error), { cause: error });
+  }
+  // AbortSignal.timeout and fetch name it this way.
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return new GauntletError("timeout", messageOf(error), { cause: error });
   }
   return new GauntletError("internal", messageOf(error), { cause: error });
 }

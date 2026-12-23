@@ -6,6 +6,13 @@ export type JsonOptions = {
   allowTrailingCommas: boolean;
   rejectDuplicateKeys: boolean;
   maxDepth: number;
+  // Refuses 1e999, which a double turns into Infinity, and an integer such as
+  // 9007199254740993, which it turns into another integer. A reader with wide
+  // integers acts on the number in the text, so the check has to see that one
+  // too. A fraction or an exponent makes every reader take the nearest double.
+  rejectInexactNumbers?: boolean;
+  // Line and block comments, for a file a person writes.
+  allowComments?: boolean;
 };
 
 export type JsonResult =
@@ -18,6 +25,15 @@ export function parseStrictJson(
   text: string,
   options: JsonOptions,
 ): JsonResult {
+  const result = parseJsonAt(text, options);
+  return result.ok ? result : { ok: false, reason: result.reason };
+}
+
+// The same, and where the text went wrong: an index into it.
+export function parseJsonAt(
+  text: string,
+  options: JsonOptions,
+): { ok: true; value: unknown } | { ok: false; reason: string; index: number } {
   let index = 0;
 
   const invalid = (): never => {
@@ -25,7 +41,19 @@ export function parseStrictJson(
   };
 
   const skipSpace = (): void => {
-    while (isSpace(text[index])) index += 1;
+    for (;;) {
+      while (isSpace(text[index])) index += 1;
+      if (!options.allowComments || text[index] !== "/") return;
+      if (text[index + 1] === "/") {
+        while (index < text.length && text[index] !== "\n") index += 1;
+      } else if (text[index + 1] === "*") {
+        const end = text.indexOf("*/", index + 2);
+        if (end === -1) throw new Refusal("comment is not closed");
+        index = end + 2;
+      } else {
+        return;
+      }
+    }
   };
 
   const readValue = (depth: number): unknown => {
@@ -73,9 +101,11 @@ export function parseStrictJson(
     }
     for (;;) {
       if (text[index] !== '"') return invalid();
+      const keyStart = index;
       const key = readString();
-      if (seen.has(key)) {
-        if (options.rejectDuplicateKeys) throw new Refusal("duplicate key");
+      if (seen.has(key) && options.rejectDuplicateKeys) {
+        index = keyStart;
+        throw new Refusal("duplicate key");
       }
       seen.add(key);
       skipSpace();
@@ -154,7 +184,13 @@ export function parseStrictJson(
       if (!isDigit(text[index])) return invalid();
       while (isDigit(text[index])) index += 1;
     }
-    return Number(text.slice(start, index));
+    const literal = text.slice(start, index);
+    const value = Number(literal);
+    if (options.rejectInexactNumbers && !isExact(literal, value)) {
+      index = start;
+      throw new Refusal("number does not fit a double");
+    }
+    return value;
   };
 
   const readLiteral = <T>(literal: string, value: T): T => {
@@ -166,10 +202,12 @@ export function parseStrictJson(
     skipSpace();
     const value = readValue(0);
     skipSpace();
-    if (index !== text.length) return { ok: false, reason: "invalid JSON" };
+    if (index !== text.length) return invalid();
     return { ok: true, value };
   } catch (error) {
-    if (error instanceof Refusal) return { ok: false, reason: error.message };
+    if (error instanceof Refusal) {
+      return { ok: false, reason: error.message, index };
+    }
     throw error;
   }
 }
@@ -200,6 +238,12 @@ const ESCAPES: Readonly<Record<string, string>> = {
   r: "\r",
   t: "\t",
 };
+
+function isExact(literal: string, value: number): boolean {
+  if (!Number.isFinite(value)) return false;
+  if (Number.isSafeInteger(value) || !/^-?\d+$/.test(literal)) return true;
+  return BigInt(literal) === BigInt(value);
+}
 
 function isDigit(char: string | undefined): boolean {
   return char !== undefined && char >= "0" && char <= "9";

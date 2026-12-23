@@ -16,9 +16,17 @@ export const ZERO = 0n as Fixed;
 export const ONE = ONE_UNITS as Fixed;
 
 const PATTERN = /^([+-]?)(\d+)(?:\.(\d+))?$/;
+// Longer than the longest double written out in full.
+const MAX_TEXT = 400;
 
 export function fixed(value: string | number): Fixed {
   const text = typeof value === "number" ? numberText(value) : value;
+  if (text.length > MAX_TEXT) {
+    throw new GauntletError(
+      "invalid-argument",
+      `a decimal has at most ${MAX_TEXT} characters`,
+    );
+  }
   const match = PATTERN.exec(text);
   if (!match) {
     throw new GauntletError("invalid-argument", `${text} is not a decimal`);
@@ -37,7 +45,10 @@ export function fixed(value: string | number): Fixed {
 }
 
 // A float carries noise past the eighth decimal, so it is rounded, where a
-// string with too many decimals is refused.
+// string with too many decimals is refused. Below 2^26 the double nearest to a
+// Fixed is that Fixed in every mode: 1000.1 is held as 1000.10000000000002,
+// and "up" must not make a unit out of that. From there on a double cannot
+// tell two neighbours apart.
 export function fromFloat(
   value: number,
   rounding: Rounding = "half-even",
@@ -53,6 +64,8 @@ export function fromFloat(
   const [whole, fraction] = text.split(".") as [string, string];
   const wide = BigInt(whole + fraction);
   const signed = value < 0 ? -wide : wide;
+  const nearest = divide(signed, 1_000_000n, "half-even") as Fixed;
+  if (toNumber(nearest) === value) return nearest;
   return divide(signed, 1_000_000n, rounding) as Fixed;
 }
 
@@ -60,12 +73,22 @@ function numberText(value: number): string {
   if (!Number.isFinite(value)) {
     throw new GauntletError("invalid-argument", `${value} is not a decimal`);
   }
-  const text = String(value);
-  if (!/[eE]/.test(text)) return text;
-  return value.toFixed(FIXED_DECIMALS);
+  // Below 1e-6 String writes an exponent. The digits are moved and not
+  // rounded, so that 1e-9 is refused like "0.000000001" and is not zero.
+  const match = /^(-?)(\d)(?:\.(\d+))?e-(\d+)$/.exec(String(value));
+  if (!match) return String(value);
+  const [, minus, whole, fraction = "", places] = match;
+  return `${minus}0.${"0".repeat(Number(places) - 1)}${whole}${fraction}`;
 }
 
+const EXACT_UNITS = BigInt(Number.MAX_SAFE_INTEGER);
+
 export function toNumber(value: Fixed): number {
+  // Past 2^53 units the bigint is rounded on the way to a double, and the
+  // division rounds a second time. Reading the text rounds once.
+  if (value > EXACT_UNITS || value < -EXACT_UNITS) {
+    return Number(formatFixed(value));
+  }
   return Number(value) / Number(ONE_UNITS);
 }
 

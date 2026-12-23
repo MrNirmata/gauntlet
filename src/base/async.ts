@@ -35,14 +35,24 @@ export async function withDeadline<T>(
   parent: AbortSignal | undefined,
   task: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  // clock.sleep refuses such a delay, and its refusal is not seen below.
+  if (!Number.isFinite(ms)) {
+    throw new GauntletError("invalid-argument", `a deadline of ${ms}ms`);
+  }
   throwIfAborted(parent);
   const controller = new AbortController();
   const timer = new AbortController();
   const limit = deferred<never>();
   limit.promise.catch(() => {});
   const onAbort = (): void => {
+    // First, so that the caller sees this and not what the task makes of its
+    // signal.
+    limit.reject(
+      new GauntletError("cancelled", "the operation was cancelled", {
+        cause: parent?.reason,
+      }),
+    );
     controller.abort(parent?.reason);
-    limit.reject(new GauntletError("cancelled", "the operation was cancelled"));
   };
   parent?.addEventListener("abort", onAbort, { once: true });
   clock.sleep(ms, timer.signal).then(
@@ -69,7 +79,13 @@ export type RetryPolicy = {
   readonly maxMs: number;
   // Share of each wait that is random, 0 to 1. 1 is full jitter.
   readonly jitter: number;
+  // The longest wait a server may ask for. Asked for more, retry fails with
+  // the server's error: it cannot wait that long and must not come back
+  // early. DEFAULT_MAX_RETRY_AFTER_MS when absent.
+  readonly maxRetryAfterMs?: number;
 };
+
+export const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
 
 export const DEFAULT_RETRY: RetryPolicy = {
   attempts: 4,
@@ -83,7 +99,9 @@ export function backoffMs(
   attempt: number,
   prng: Prng,
 ): number {
-  const ceiling = Math.min(policy.maxMs, policy.baseMs * 2 ** (attempt - 1));
+  // The exponent stops before 2 ** n is Infinity, and 0 * Infinity is NaN.
+  const factor = 2 ** Math.min(attempt - 1, 1000);
+  const ceiling = Math.min(policy.maxMs, policy.baseMs * factor);
   return ceiling * (1 - policy.jitter) + ceiling * policy.jitter * prng.next();
 }
 
@@ -107,12 +125,17 @@ export async function retry<T>(
       return await task(attempt);
     } catch (caught) {
       const error = toGauntletError(caught);
-      if (!error.retryable || attempt >= policy.attempts) throw error;
+      // Written so that a limit of NaN stops at the first failure.
+      if (!error.retryable || !(attempt < policy.attempts)) throw error;
       const asked = error.details.retryAfterMs;
-      const wait =
-        typeof asked === "number" && asked >= 0
-          ? asked
-          : backoffMs(policy, attempt, context.prng);
+      let wait: number;
+      if (typeof asked === "number" && asked >= 0) {
+        const most = policy.maxRetryAfterMs ?? DEFAULT_MAX_RETRY_AFTER_MS;
+        if (!(asked <= most)) throw error;
+        wait = asked;
+      } else {
+        wait = backoffMs(policy, attempt, context.prng);
+      }
       context.onRetry?.(attempt, wait, error);
       await context.clock.sleep(wait, context.signal);
     }
@@ -201,6 +224,9 @@ export async function mapLimit<T, R>(
   limit: number,
   task: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
+  if (Number.isNaN(limit)) {
+    throw new GauntletError("invalid-argument", "the limit is not a number");
+  }
   const results = new Array<R>(items.length);
   let next = 0;
   let failed = false;
@@ -232,11 +258,17 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
   readonly #items: T[] = [];
   readonly #limit: number;
   readonly #readers: Deferred<IteratorResult<T>>[] = [];
-  readonly #writers: Deferred<void>[] = [];
+  // A waiting writer keeps its item here. The reader that makes room moves
+  // it, so no later push gets in between, and no writer is woken to find that
+  // its place is gone.
+  readonly #writers: { readonly item: T; readonly done: Deferred<void> }[] = [];
   #closed = false;
   #error: unknown;
 
   constructor(limit = Number.POSITIVE_INFINITY) {
+    if (!(limit >= 1)) {
+      throw new GauntletError("invalid-argument", "a queue holds at least 1");
+    }
     this.#limit = limit;
   }
 
@@ -249,16 +281,17 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
   }
 
   async push(item: T): Promise<void> {
-    while (!this.#closed && this.#items.length >= this.#limit) {
-      const waiter = deferred<void>();
-      this.#writers.push(waiter);
-      await waiter.promise;
-    }
-    if (this.#closed)
-      throw new GauntletError("cancelled", "the queue is closed");
+    if (this.#closed) throw closedError();
     const reader = this.#readers.shift();
-    if (reader) reader.resolve({ value: item, done: false });
-    else this.#items.push(item);
+    if (reader) {
+      reader.resolve({ value: item, done: false });
+    } else if (this.#items.length < this.#limit) {
+      this.#items.push(item);
+    } else {
+      const done = deferred<void>();
+      this.#writers.push({ item, done });
+      await done.promise;
+    }
   }
 
   // What is already queued can still be read.
@@ -266,22 +299,31 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
     if (this.#closed) return;
     this.#closed = true;
     this.#error = error;
-    for (const writer of this.#writers.splice(0)) writer.resolve();
+    for (const writer of this.#writers.splice(0)) {
+      writer.done.reject(closedError());
+    }
     for (const reader of this.#readers.splice(0)) {
       if (error === undefined) reader.resolve({ value: undefined, done: true });
       else reader.reject(error);
     }
   }
 
-  async next(): Promise<IteratorResult<T>> {
+  // Not async, which would let a reader that waited resume some turns later
+  // than one that asked after it and found an item.
+  next(): Promise<IteratorResult<T>> {
     if (this.#items.length > 0) {
       const value = this.#items.shift() as T;
-      this.#writers.shift()?.resolve();
-      return { value, done: false };
+      const writer = this.#writers.shift();
+      if (writer) {
+        this.#items.push(writer.item);
+        writer.done.resolve();
+      }
+      return Promise.resolve({ value, done: false });
     }
     if (this.#closed) {
-      if (this.#error !== undefined) throw this.#error;
-      return { value: undefined, done: true };
+      return this.#error === undefined
+        ? Promise.resolve({ value: undefined, done: true })
+        : Promise.reject(this.#error);
     }
     const reader = deferred<IteratorResult<T>>();
     this.#readers.push(reader);
@@ -291,4 +333,8 @@ export class AsyncQueue<T> implements AsyncIterable<T> {
   [Symbol.asyncIterator](): AsyncIterator<T> {
     return { next: () => this.next() };
   }
+}
+
+function closedError(): GauntletError {
+  return new GauntletError("cancelled", "the queue is closed");
 }

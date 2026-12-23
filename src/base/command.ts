@@ -1,3 +1,4 @@
+import { printable } from "../text.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import { GauntletError, isGauntletError, messageOf } from "./errors.ts";
 
@@ -79,6 +80,8 @@ export function parseArgs(
       break;
     }
     if (!arg.startsWith("--")) {
+      // "-" is standard input by custom, and -5 is a number.
+      if (/^-[^\d.]/.test(arg)) throw usage(`unknown option ${arg}`);
       positionals.push(arg);
       continue;
     }
@@ -101,16 +104,12 @@ export function parseArgs(
         throw usage(`--${name} needs a value`);
       }
     }
-    if (flag.type === "number") {
-      const value = Number(text);
-      if (text.trim() === "" || !Number.isFinite(value)) {
-        throw usage(`--${name} needs a number, not ${text}`);
-      }
-      flags.set(name, value);
-      continue;
-    }
     const values = flag.type === "list" ? text.split(",") : [text];
     for (const value of values) {
+      // --tag= from an unset shell variable is a list of one empty name.
+      if (flag.type === "list" && value === "") {
+        throw usage(`--${name} has an empty item`);
+      }
       if (flag.choices && !flag.choices.includes(value)) {
         throw usage(`--${name} is one of ${flag.choices.join(", ")}`);
       }
@@ -120,7 +119,7 @@ export function parseArgs(
       flags.set(name, [...(Array.isArray(before) ? before : []), ...values]);
     } else {
       if (flags.has(name)) throw usage(`--${name} was given twice`);
-      flags.set(name, text);
+      flags.set(name, flag.type === "number" ? readNumber(name, text) : text);
     }
   }
   for (const flag of known.values()) {
@@ -137,6 +136,21 @@ export function parseArgs(
     throw usage(`unexpected argument ${positionals[slots.length]}`);
   }
   return { flags, positionals, rest };
+}
+
+function readNumber(name: string, text: string): number {
+  const value = Number(text);
+  // Number("") is 0.
+  if (text.trim() === "" || !Number.isFinite(value)) {
+    throw usage(`--${name} needs a number, not ${text}`);
+  }
+  return value;
+}
+
+// A message may quote an argument, a file, or a server. Its own line breaks
+// stay.
+function lines(error: unknown): string {
+  return messageOf(error).split("\n").map(printable).join("\n");
 }
 
 function usage(message: string): GauntletError {
@@ -205,7 +219,7 @@ export async function runCommand(
   try {
     parsed = parseArgs(command, args);
   } catch (error) {
-    io.stderr(`${messageOf(error)}\n${formatHelp(command).split("\n")[0]}\n`);
+    io.stderr(`${lines(error)}\n${formatHelp(command).split("\n")[0]}\n`);
     return EXIT.usage;
   }
   const { flags, positionals, rest } = parsed;
@@ -232,7 +246,7 @@ export async function runCommand(
     });
   } catch (error) {
     if (isGauntletError(error)) {
-      io.stderr(`${error.message}\n`);
+      io.stderr(`${lines(error)}\n`);
       return EXIT.usage;
     }
     throw error;
