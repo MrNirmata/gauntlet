@@ -5,20 +5,24 @@ import type { Logger } from "../base/log.ts";
 import type { Journal } from "../journal/types.ts";
 import type { Decision } from "../policy/types.ts";
 import {
+  type Above,
   type ChildOutcome,
   type Children,
   childAgentOf,
   isReadResult,
   type ReadyAgent,
 } from "./agent.ts";
-import { decide, refuse } from "./authorize.ts";
+import { decide, denied, refuse } from "./authorize.ts";
 import { approvalId, callDigest, judgeCall, type ReadyTool } from "./calls.ts";
 import {
   bothDecisions,
+  type Charges,
   checkCharges,
+  NO_CHARGES,
   NOTHING_PAID,
   type Paid,
   sameDecision,
+  sumCharges,
 } from "./charges.ts";
 import type { DataOf, RunEvent, Spent } from "./events.ts";
 import {
@@ -28,6 +32,7 @@ import {
   readStored,
   type StoredResult,
   settle,
+  shortest,
   storeResult,
 } from "./execute.ts";
 import type { Stop } from "./limits.ts";
@@ -77,6 +82,7 @@ export class CallStep {
   readonly #log: RunLog;
   readonly #ready: ReadyAgent;
   readonly #signals: CallSignals;
+  readonly #above: Above;
   // Calls that may start, with the arguments that were checked.
   readonly #cleared = new Map<string, Cleared>();
   #childPause: Extract<ChildOutcome, { kind: "suspended" }> | undefined;
@@ -86,11 +92,13 @@ export class CallStep {
     log: RunLog,
     ready: ReadyAgent,
     signals: CallSignals,
+    above: Above,
   ) {
     this.#deps = deps;
     this.#log = log;
     this.#ready = ready;
     this.#signals = signals;
+    this.#above = above;
   }
 
   // The calls of one response, in order. Reads that follow each other run
@@ -125,7 +133,8 @@ export class CallStep {
   #group(open: readonly Call[]): readonly Call[] {
     const reads = (call: Call): boolean => {
       const tool = this.#ready.tools.get(call.part.name)?.tool;
-      // Two child runs at once would each get all that is left of the limits.
+      // A child run is given what is left of all limits and has it to itself.
+      // Two at once could each use it up.
       return tool?.effect === "read" && !childAgentOf(tool);
     };
     const end = open.findIndex((call) => !reads(call));
@@ -309,7 +318,9 @@ export class CallStep {
     const wanted =
       yes && call.decision ? bothDecisions(call.decision, decision) : decision;
     const paid = call.paid ?? NOTHING_PAID;
-    const final = this.#charge(this.#log.state, paid, wanted);
+    const { state } = this.#log;
+    const below = await this.#deps.children.charges(state, call);
+    const final = this.#charge(state, paid, wanted, below);
     if (final.effect === "deny") return deny(final.reason, final);
     const isNew =
       call.phase === "approved" ||
@@ -385,9 +396,17 @@ export class CallStep {
     );
   }
 
-  // Nothing here can find out. A read has nothing to find out.
+  // Nothing here can find out. A read has nothing to find out, and of a child
+  // run everything is known: it is ended, and what it used is counted.
   async #giveUp(call: Call, why: string): Promise<Verdict> {
-    if (call.effect === "read" && !this.#isChild(call)) {
+    const { state } = this.#log;
+    const spent = await this.#deps.children.cancel(state, call, why);
+    if (spent || this.#isChild(call)) {
+      const text = `No result: ${why}.`;
+      await this.#finish(call, "runtime", plainResult(text, true), spent);
+      return "settled";
+    }
+    if (call.effect === "read") {
       await this.#finish(
         call,
         "runtime",
@@ -495,7 +514,7 @@ export class CallStep {
     args: JsonObject,
   ): Promise<void> {
     const outcome = await this.#deps.children.run(
-      { state: this.#log.state, ready: this.#ready },
+      { state: this.#log.state, ready: this.#ready, above: this.#above },
       call,
       tool.tool,
       args,
@@ -595,11 +614,7 @@ export class CallStep {
 
   #timeout(call: Call, tool: Tool): number {
     const own = tool.timeoutMs ?? this.#deps.toolTimeoutMs;
-    return (call.decision?.obligations ?? []).reduce(
-      (least, item) =>
-        item.kind === "timeout" ? Math.min(least, item.ms) : least,
-      own,
-    );
+    return shortest(own, call.decision?.obligations ?? []);
   }
 
   #callLimits(call: Call, tool: Tool) {
@@ -629,7 +644,7 @@ export class CallStep {
         toolEffect: tool.tool.effect,
         args,
         principal: state.spec.principal,
-        session: state.runId,
+        session: this.#above.session,
         taint: state.taint,
         now: this.#deps.clock.now(),
         labels: state.spec.labels,
@@ -638,7 +653,12 @@ export class CallStep {
     );
   }
 
-  #charge(state: RunState, paid: Paid, decision: Decision): Decision {
+  #charge(
+    state: RunState,
+    paid: Paid,
+    decision: Decision,
+    below: Charges = NO_CHARGES,
+  ): Decision {
     for (const item of decision.obligations) {
       if (item.kind !== "log") continue;
       this.#deps.logger[item.level]("the policy asks to log a call", {
@@ -649,7 +669,8 @@ export class CallStep {
     }
     if (decision.effect === "deny") return decision;
     const now = this.#deps.clock.now();
-    const over = checkCharges(state.charges, paid, decision.obligations, now);
+    const tree = sumCharges([this.#above.charges, state.charges, below]);
+    const over = checkCharges(tree, paid, decision.obligations, now);
     return over === undefined ? decision : refuse(decision, over);
   }
 
@@ -675,16 +696,4 @@ export class CallStep {
 
 function handlingOf(call: Call): "retry" | "reconcile" | "halt" {
   return call.effect === "read" ? "retry" : (call.inDoubt ?? "halt");
-}
-
-function denied(epoch: number, call: string, decision: Decision): RunEvent {
-  return {
-    type: "call.denied",
-    data: {
-      epoch,
-      call,
-      decision,
-      text: `Not run: it is not allowed. ${decision.reason}`,
-    },
-  };
 }

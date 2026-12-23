@@ -94,7 +94,15 @@ const reserved = object({
   costUsd: money,
 });
 
-// What a child run used, which counts against the limits of its parent.
+// What a run used of the limits and budgets of the policy. Lists and not
+// records: the names come from a policy, and one can be "__proto__".
+const charges = object({
+  limits: array(object({ key: string(), times: array(time) })),
+  budgets: array(object({ name: string(), amount })),
+});
+
+// What a child run used, with all runs below it. It counts against the limits
+// of its parent.
 const spent = object({
   usage,
   costUsd: money,
@@ -102,6 +110,7 @@ const spent = object({
   lost: reserved,
   steps: count,
   toolCalls: count,
+  charges,
   // Whether it started a call that does more than read.
   effects: boolean,
 });
@@ -312,6 +321,7 @@ export type DataOf<T extends RunEventType> = Extract<
   { type: T }
 >["data"];
 export type Spent = Decoded<typeof spent>;
+export type StoredCharges = Decoded<typeof charges>;
 export type Reserved = Decoded<typeof reserved>;
 
 export const runEvents = eventCodec(EVENTS);

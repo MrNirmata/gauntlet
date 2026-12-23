@@ -1,8 +1,10 @@
 import { canonicalJson, type Json } from "../base/json.ts";
 import type { Decision, Obligation } from "../policy/types.ts";
+import type { StoredCharges } from "./events.ts";
 
 // What the calls of one run have used up of the rate limits and budgets of the
-// policy. It is part of the run's state, so a restart does not refill it.
+// policy, with those of its child runs that have ended. It is part of the
+// run's state, so a restart does not refill it.
 export type Charges = {
   // Times of the calls that still count, by rule.
   readonly limits: ReadonlyMap<string, readonly number[]>;
@@ -10,6 +12,36 @@ export type Charges = {
 };
 
 export const NO_CHARGES: Charges = { limits: new Map(), budgets: new Map() };
+
+// A policy limits a session, and that is a whole tree of runs. Each run counts
+// its own, and they are put together to decide on a call.
+export function sumCharges(all: readonly Charges[]): Charges {
+  const limits = new Map<string, readonly number[]>();
+  const budgets = new Map<string, number>();
+  for (const charges of all) {
+    for (const [key, times] of charges.limits) {
+      limits.set(key, [...(limits.get(key) ?? []), ...times]);
+    }
+    for (const [name, amount] of charges.budgets) {
+      budgets.set(name, (budgets.get(name) ?? 0) + amount);
+    }
+  }
+  return { limits, budgets };
+}
+
+export function storeCharges({ limits, budgets }: Charges): StoredCharges {
+  return {
+    limits: [...limits].map(([key, times]) => ({ key, times })),
+    budgets: [...budgets].map(([name, amount]) => ({ name, amount })),
+  };
+}
+
+export function readCharges({ limits, budgets }: StoredCharges): Charges {
+  return {
+    limits: new Map(limits.map(({ key, times }) => [key, times])),
+    budgets: new Map(budgets.map(({ name, amount }) => [name, amount])),
+  };
+}
 
 // What one call has paid. A call is decided on again after a restart, and pays
 // only for what the new decision adds.
@@ -61,10 +93,10 @@ export function checkCharges(
 ): string | undefined {
   for (const item of obligations) {
     if (item.kind !== "limit") continue;
-    // A run knows its own calls. A limit over all runs of a principal needs a
-    // count that every run shares, and there is none here.
+    // A tree of runs knows its own calls. A limit over all runs of a principal
+    // needs a count that every run shares, and there is none here.
     if (item.limit.per !== "session") {
-      return `rule ${item.rule} limits calls per ${item.limit.per}, and a run can only count its own`;
+      return `rule ${item.rule} limits calls per ${item.limit.per}, and a run can only count its session`;
     }
     if (paid.limits.has(limitKey(item))) continue;
     if (live(charges, item, now).length >= item.limit.count) {

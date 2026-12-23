@@ -1,6 +1,6 @@
 import { GauntletError, isGauntletError } from "../base/errors.ts";
 import type { JournalRecord } from "../journal/types.ts";
-import type { DriveSignals, ReadyAgent } from "./agent.ts";
+import type { Above, DriveSignals, ReadyAgent } from "./agent.ts";
 import { CallStep, type CallStepDeps } from "./call-step.ts";
 import { type DataOf, runEvents } from "./events.ts";
 import { plainResult } from "./execute.ts";
@@ -54,6 +54,7 @@ export class Driver {
     log: RunLog,
     ready: ReadyAgent | undefined,
     signals: DriveSignals,
+    above: Above,
   ) {
     this.#deps = deps;
     this.#log = log;
@@ -61,12 +62,18 @@ export class Driver {
     this.#signals = signals;
     this.#calls =
       ready &&
-      new CallStep(deps, log, ready, {
-        abort: this.#abort.signal,
-        childCancel: this.#childCancel.signal,
-        childStop: this.#childStop.signal,
-        drain: signals.drain,
-      });
+      new CallStep(
+        deps,
+        log,
+        ready,
+        {
+          abort: this.#abort.signal,
+          childCancel: this.#childCancel.signal,
+          childStop: this.#childStop.signal,
+          drain: signals.drain,
+        },
+        above,
+      );
   }
 
   async run(): Promise<Driven> {
@@ -207,7 +214,35 @@ export class Driver {
     }
   }
 
+  // A run does not end before the runs it started. Nobody would drive them on,
+  // and what they used would be missing from the count.
+  async #endChildren(reason: string): Promise<void> {
+    for (const call of this.#log.state.calls) {
+      if (!["started", "doubt", "suspended"].includes(call.phase)) continue;
+      const spent = await this.#deps.children.cancel(
+        this.#log.state,
+        call,
+        reason,
+      );
+      if (!spent) continue;
+      await this.#log.own((_, epoch) => [
+        {
+          type: "call.finished",
+          data: {
+            epoch,
+            call: call.id,
+            attempt: call.attempt,
+            source: "runtime",
+            ...plainResult("The run it started was cancelled.", true),
+            spent,
+          },
+        },
+      ]);
+    }
+  }
+
   async #end({ stop, detail }: Stop): Promise<void> {
+    await this.#endChildren(detail);
     await this.#log.own(({ answer }, epoch) => [
       {
         type: "run.ended",
@@ -226,28 +261,7 @@ export class Driver {
     readonly by: string;
     readonly reason: string;
   }): Promise<void> {
-    for (const call of this.#log.state.calls) {
-      if (!["started", "doubt", "suspended"].includes(call.phase)) continue;
-      const spent = await this.#deps.children.cancel(
-        this.#log.state,
-        call,
-        cancel.reason,
-      );
-      if (!spent) continue;
-      await this.#log.own((_, epoch) => [
-        {
-          type: "call.finished",
-          data: {
-            epoch,
-            call: call.id,
-            attempt: call.attempt,
-            source: "runtime",
-            ...plainResult("The run it started was cancelled.", true),
-            spent,
-          },
-        },
-      ]);
-    }
+    await this.#endChildren(cancel.reason);
     await this.#log.own((state, epoch) => {
       const open = state.calls.filter(
         (call) =>

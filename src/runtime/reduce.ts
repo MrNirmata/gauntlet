@@ -1,7 +1,13 @@
 import { GauntletError, unreachable } from "../base/errors.ts";
 import { digest, sha256 } from "../base/json.ts";
 import type { Message, ToolResultPart, Usage } from "../models/types.ts";
-import { addCharges, NO_CHARGES, NOTHING_PAID } from "./charges.ts";
+import {
+  addCharges,
+  NO_CHARGES,
+  NOTHING_PAID,
+  readCharges,
+  sumCharges,
+} from "./charges.ts";
 import type { DataOf, Reserved, RunEvent, Spent } from "./events.ts";
 import {
   type Call,
@@ -426,6 +432,7 @@ function rollUp(state: RunState, spent: Spent): Partial<RunState> {
     childSteps: state.childSteps + spent.steps,
     toolCalls: state.toolCalls + spent.toolCalls,
     effects: state.effects || spent.effects,
+    charges: sumCharges([state.charges, readCharges(spent.charges)]),
   };
 }
 

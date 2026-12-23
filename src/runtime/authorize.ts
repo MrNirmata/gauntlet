@@ -3,7 +3,7 @@ import { tryDecode } from "../base/decode.ts";
 import { isRecord } from "../base/json.ts";
 import { compileRegex } from "../policy/pattern.ts";
 import type { CallContext, Decision, PolicyEngine } from "../policy/types.ts";
-import { obligation } from "./events.ts";
+import { obligation, type RunEvent } from "./events.ts";
 import { errorText } from "./text.ts";
 
 export type Authorize = (context: CallContext) => Decision | Promise<Decision>;
@@ -94,5 +94,21 @@ export function refuse(
     effect: "deny",
     reason,
     obligations: [],
+  };
+}
+
+export function denied(
+  epoch: number,
+  call: string,
+  decision: Decision,
+): RunEvent {
+  return {
+    type: "call.denied",
+    data: {
+      epoch,
+      call,
+      decision,
+      text: `Not run: it is not allowed. ${decision.reason}`,
+    },
   };
 }

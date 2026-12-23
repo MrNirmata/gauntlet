@@ -52,8 +52,9 @@ The list is up to date.
 
 `run` and `resume` exit with 0 when the run completed and with 1 when it failed,
 waits, or was left. `worker` exits with 1 when it gave up on some of the work.
-Every command exits with 2 when it could not be carried out. `--json` prints one JSON object. The state is
-in `.gauntlet/agent`, and `--state` names another directory.
+Every command exits with 2 when it could not be carried out. `--json` prints one
+JSON object. The state is in `.gauntlet/agent`, and `--state` names another
+directory.
 
 One process at a time can write to a journal. While a worker holds it,
 `approve`, `deny`, `settle`, `cancel`, and `add` leave a request in the
@@ -159,8 +160,8 @@ The runtime cannot check that a tool honours it.
 
 Two workers do not both write to a run. Every append names the version of the
 stream that it follows, and taking a run is an append. After it no append of the
-last worker names the right version. A worker that slept past its lease writes to
-the stream before it calls a tool, and so finds out that it was replaced.
+last worker names the right version. A worker that slept past its lease writes
+to the stream before it calls a tool, and so finds out that it was replaced.
 
 An approval holds for one call. It is bound to a digest of the run, the
 principal, the call id, the name and the definition of the tool, and the
@@ -173,9 +174,9 @@ twice, that do not fit the schema, or that are longer than 64 KiB, and names
 that are not in the list of tools. No call of a response that was cut off is
 run.
 
-Text that a policy redacts is not stored. The whole text is redacted, and then it
-is cut to length. The same holds for error texts and for parts that `read_result`
-hands out.
+Text that a policy redacts is not stored. The whole text is redacted, and then
+it is cut to length. The same holds for error texts and for parts that
+`read_result` hands out.
 
 ## What is not guaranteed
 
@@ -197,8 +198,12 @@ Whoever can write to the state directory can approve calls. The inbox is refused
 when its group or others can write to it. The name in `--by` is recorded and not
 proven. A program that `run_command` starts runs as the same user.
 
-The journal shows a change to a record when it is
-[verified](journal-format.md). The runtime does not verify it on each read.
+The journal shows a change to a record when it is [verified](journal-format.md).
+The runtime does not verify it on each read.
+
+One case comes from reading the code and was not reproduced. A worker loses its
+lease on a parent run at the moment a changed policy starts to charge the call
+that started the child. One call more than the limit could then get through.
 
 ## Limits
 
@@ -216,11 +221,15 @@ cost, a model whose price is not known is not asked: the run ends with
 `cost-limit`. The time a run is not driven counts, except while it waits for a
 person.
 
-A run ends with `loop` when the same calls get the same results 3 times in a row.
-Cycles of up to 4 steps, such as A, B, A, B, A, B, are found as well.
+A run ends with `loop` when the same calls get the same results 3 times in a
+row. Cycles of up to 4 steps, such as A, B, A, B, A, B, are found as well.
 
-`limit` and `budget` in a policy are counted for each run. A limit that a run
-cannot count, such as one for each principal, denies the call.
+All of these hold for a run together with the runs it starts, and so do `limit`
+and `budget` in a policy. `per session` means the whole tree of runs: the policy
+sees the id of the first run as the session in all of them. What a run used is
+in its own records, and a run that is started later, or again by the queue,
+begins at nothing. A limit that a run cannot count, such as one for each
+principal, denies the call.
 
 ## Context
 
@@ -238,17 +247,29 @@ out.
 
 `agents` in the definition makes a tool of an agent. The run it starts is a run
 of its own, `<run>-<call>`. It has its own limits, or what is left of the limits
-of its parent if that is less. What it uses counts for the parent. Its tools have
-to be tools of the parent, and the authorizer of the parent decides on its calls.
-It starts with the taint of its parent. Cancelling the parent cancels it. Agents
-can start agents 2 deep.
+of its parent if that is less. Children of one run do not run at the same time,
+so what is left is known when each begins.
+
+What a child used counts for the parent: steps, calls, tokens, cost, and what
+the policy counts. It is written to the parent in `call.finished`, once, however
+the child ended. Until then it is in the records of the child, and a process
+that dies in between loses none of it. While a child runs, a call in it is
+checked against what the runs above it have used as well. If the policy does not
+allow the call that started a child any more, or the tool was changed, the child
+is cancelled when its parent is resumed. A run that ends for any reason ends its
+children first.
+
+Its tools have to be tools of the parent, and the authorizer of the parent
+decides on its calls. It starts with the taint of its parent. Cancelling the
+parent cancels it. Agents can start agents 2 deep.
 
 ## Queue and worker
 
 The queue is a stream in the same journal. A worker takes the work with the
 highest priority first, and among equals the oldest. It runs 4 at once, and
-`perPrincipal` limits how many of those one principal gets. A run that waits for a
-person takes no place. A steady supply of urgent work keeps other work waiting.
+`perPrincipal` limits how many of those one principal gets. A run that waits for
+a person takes no place. A steady supply of urgent work keeps other work
+waiting.
 
 `add` with a `--key` adds the same work once. A run that failed is made again
 from the start only when it ended with `model-error` or `internal-error` and no
@@ -262,8 +283,8 @@ one run for all of them, and `all` makes one run for each, up to 100.
 Schedules and the dead letters are in the API, `Queue.schedule` and
 `Queue.revive`. No command sets them.
 
-An interrupt stops the worker. It takes no new work and gives each run 30 seconds
-to get to a point where it can be left. Then it tells the tools to stop.
+An interrupt stops the worker. It takes no new work and gives each run 30
+seconds to get to a point where it can be left. Then it tells the tools to stop.
 
 ## The definition file
 
@@ -284,9 +305,9 @@ to get to a point where it can be left. Then it tells the tools to stop.
 }
 ```
 
-Paths are relative to the file. A field that is not known is an error.
-[The policy](policy-language.md) decides on each call. Without one, reads run and
-a person decides on the rest.
+Paths are relative to the file. A field that is not known is an error. [The
+policy](policy-language.md) decides on each call. Without one, reads run and a
+person decides on the rest.
 
 ## Built-in tools
 
@@ -295,12 +316,22 @@ directory. A path is checked as text and then resolved on disk, and the open is
 held to the resolved path. On macOS the kernel refuses a path with a link in it.
 On Linux the opened descriptor is asked where it is. The tools do not work on
 other platforms. Files are read and written up to 8 MiB. A write goes to a new
-file that is then renamed. `.git`, the definition, and the policy are read-only,
-and the state directory cannot be seen.
+file that is then renamed. `.git`, the definition, the policy, and the files it
+includes are read-only, and the state directory cannot be seen.
 
-Two gaps are left. On macOS a directory on the path can be swapped for a link
+A guarded path that is a link guards every link on the way and the file or
+directory it leads to, also when nothing is there yet. The links are followed
+again at each check, after a file is opened, and before a new file takes its
+place. Names are compared without regard to case, and files by inode, so another
+spelling or a hard link to a guarded file is guarded too. When a guarded path
+cannot be followed for another reason than that nothing is there, such as a
+circle of links, no file can be read or written.
+
+Some gaps are left. On macOS a directory on the path can be swapped for a link
 between the check and the rename or the making of a directory. A hard link to a
-file outside is read like any other file.
+file outside, or to a file in a guarded directory, is read like any other file.
+A `.git` that is a file names a directory, and that directory is not guarded
+unless it is in one called `.git`.
 
 `run_command` starts a program from a list without a shell. The program gets the
 arguments as a list and only the environment that the definition names. At the
@@ -315,12 +346,17 @@ agent that it starts, against a file journal. The run has 110 points: before and
 after each append, and around each side effect. The test ends the run at each of
 them, drops everything in memory, opens the journal again, and compares the
 result with that of a run that was not interrupted. All 5 side effects happen
-once. A second test does this at random points, several times in one run, with 150
-seeds. `kill.test.ts` does it to a real process with `SIGKILL`, at 14 points and
-at 6 random moments.
+once. A second test does this at random points, several times in one run, with
+150 seeds. `kill.test.ts` does it to a real process with `SIGKILL`, at 14 points
+and at 6 random moments.
 
 In these tests the tool with `halt` is settled by a stand-in for the person who
 knows whether the call happened.
+
+`tree.test.ts` runs 25 random trees of agents, three deep, under a limit and a
+budget, and ends each at up to 40 of its points. After the restart the first run
+has counted what the records of all runs add up to, no limit is passed, and the
+outcome is that of the tree that was not interrupted.
 
 `reduce.test.ts` compares the reducer with a second, simpler set of rules on
 random events, valid and not. `suite.test.ts` drives the file tools through the
@@ -328,4 +364,5 @@ runtime with the scenarios of this repository. Those that test how a call is
 found in text are not covered, because the runtime gets calls from the provider.
 
 The clients for providers are run against a local server and not against a live
-API. The Linux paths of the file tools were not run: the tests were run on macOS.
+API. The Linux paths of the file tools were not run: the tests were run on
+macOS.

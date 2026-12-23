@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { decoders } from "../../src/base/decode.ts";
 import type { JsonObject } from "../../src/base/json.ts";
 import { Prng } from "../../src/base/prng.ts";
+import type { Obligation } from "../../src/policy/types.ts";
 import { eventCodec } from "../../src/runtime/codec.ts";
 import {
   type RunEvent,
@@ -49,6 +50,7 @@ type Phase =
   | "approved"
   | "authorized"
   | "started"
+  | "suspended"
   | "doubt"
   | "halted"
   | "done";
@@ -65,10 +67,22 @@ class Rules {
   answers = 0;
   responses = 0;
   lost = 0;
-  calls: { phase: Phase; tries: number; yes: boolean }[] = [];
+  // Of the policy: when calls of the one rule were made, and what is gone of
+  // the one budget. A call pays for each once, and more when the price rises.
+  times: number[] = [];
+  money = 0;
+  // Of child runs.
+  below = { calls: 0, steps: 0, tokens: 0, cost: 0, lost: 0 };
+  calls: {
+    phase: Phase;
+    tries: number;
+    yes: boolean;
+    counted: boolean;
+    paid: number;
+  }[] = [];
 
   // Takes the event, or says no.
-  take({ type, data }: RunEvent): boolean {
+  take({ type, data }: RunEvent, ts: number): boolean {
     if (this.ended) return false;
     if (type === "lease.acquired") {
       if (data.epoch !== this.epochs + 1) return false;
@@ -135,7 +149,15 @@ class Rules {
         this.responses += 1;
         this.calls = data.content.flatMap((part) =>
           part.type === "tool-call"
-            ? [{ phase: "new" as const, tries: 0, yes: false }]
+            ? [
+                {
+                  phase: "new" as const,
+                  tries: 0,
+                  yes: false,
+                  counted: false,
+                  paid: 0,
+                },
+              ]
             : [],
         );
         this.answered = this.calls.length === 0;
@@ -145,9 +167,23 @@ class Rules {
       case "call.rejected":
         return from("new") && to("done");
       case "call.authorized":
-        if (!from("requested", "approved", "authorized", "doubt")) return false;
+        if (
+          !from("requested", "approved", "authorized", "doubt", "suspended")
+        ) {
+          return false;
+        }
         if (call?.yes !== (data.approval !== undefined)) return false;
-        return call.phase === "doubt" || to("authorized");
+        for (const item of data.decision.obligations) {
+          if (item.kind === "limit" && !call.counted) {
+            this.times.push(ts);
+            call.counted = true;
+          }
+          if (item.kind === "budget" && item.amount > call.paid) {
+            this.money += item.amount - call.paid;
+            call.paid = item.amount;
+          }
+        }
+        return ["doubt", "suspended"].includes(call.phase) || to("authorized");
       case "call.denied":
         return from("requested", "approved", "authorized") && to("done");
       case "approval.requested":
@@ -163,25 +199,71 @@ class Rules {
         return to("new");
       }
       case "call.started":
-        if (this.cancelled || !from("authorized", "doubt")) return false;
+        if (this.cancelled || !from("authorized", "doubt", "suspended"))
+          return false;
         if (data.attempt !== (call?.tries ?? 0) + 1) return false;
         if (call) call.tries += 1;
         if (data.attempt === 1) this.started += 1;
         return to("started");
+      case "call.suspended":
+        return from("started") && to("suspended");
       case "call.in-doubt":
-        if (!from("started", "doubt", "halted")) return false;
+        if (!from("started", "doubt", "halted", "suspended")) return false;
         if (data.attempt !== call?.tries) return false;
         return to(data.handling === "halt" ? "halted" : "doubt");
       case "doubt.resolved":
         if (!from("halted")) return false;
         return to(data.verdict === "happened" ? "done" : "authorized");
       case "call.finished":
-        if (!from("started", "doubt", "halted")) return false;
-        return data.attempt === call?.tries && to("done");
+        if (!from("started", "doubt", "halted", "suspended")) return false;
+        if (data.attempt !== call?.tries) return false;
+        if (data.spent) {
+          const { spent } = data;
+          this.times.push(...spent.charges.limits.flatMap((l) => l.times));
+          for (const { amount } of spent.charges.budgets) this.money += amount;
+          this.below.calls += spent.toolCalls;
+          this.below.steps += spent.steps;
+          this.below.tokens += spent.usage.inputTokens;
+          this.below.cost += spent.costUsd ?? 0;
+          this.below.lost += spent.lost.outputTokens;
+        }
+        return to("done");
       default:
         throw new Error(`no rule for ${type}`);
     }
   }
+}
+
+const RULE = { count: 1e6, windowMs: 1e12, per: "session" as const };
+
+function priced(prng: Prng): Obligation[] {
+  const obligations: Obligation[] = [];
+  if (prng.chance(0.5)) {
+    obligations.push({ kind: "limit", limit: RULE, rule: "l" });
+  }
+  if (prng.chance(0.5)) {
+    const amount = 1 + prng.int(3);
+    // A name that an object would take for something else.
+    const name = "__proto__";
+    obligations.push({ kind: "budget", name, amount, max: 1e6, rule: "b" });
+  }
+  return obligations;
+}
+
+function spentBelow(prng: Prng) {
+  const key = `${RULE.count}/${RULE.windowMs}/l`;
+  return {
+    usage: { inputTokens: prng.int(9), outputTokens: 0, cachedInputTokens: 0 },
+    costUsd: prng.int(4),
+    lost: { inputTokens: 0, outputTokens: prng.int(5), costUsd: 0 },
+    steps: prng.int(4),
+    toolCalls: prng.int(4),
+    charges: {
+      limits: prng.chance(0.5) ? [{ key, times: [START, START + 1] }] : [],
+      budgets: prng.chance(0.5) ? [{ name: "__proto__", amount: 2 }] : [],
+    },
+    effects: true,
+  };
 }
 
 // An event that has a fair chance to fit, with details that are off at times.
@@ -284,7 +366,7 @@ function propose(prng: Prng, rules: Rules): RunEvent {
         data: {
           epoch,
           call,
-          decision,
+          decision: { ...decision, obligations: priced(prng) },
           // Named when there was one, and at times when there was none.
           ...(own?.yes !== prng.chance(0.05) ? { approval: call } : {}),
         },
@@ -346,8 +428,10 @@ function propose(prng: Prng, rules: Rules): RunEvent {
         dropped: 0,
         isError: false,
         untrusted: false,
+        ...(prng.chance(0.5) ? { spent: spentBelow(prng) } : {}),
       },
     }),
+    () => ({ type: "call.suspended", data: { epoch, call, child: "c" } }),
   ])();
 }
 
@@ -371,7 +455,7 @@ describe("the reducer", () => {
         const event = propose(prng, rules);
         const where = `seed ${seed}, turn ${turn}, ${event.type}`;
         const before = JSON.stringify(state);
-        const expected = rules.take(event);
+        const expected = rules.take(event, START + state.version + 1);
         let got = true;
         try {
           const next = reduce(state, at(event, state.version + 1));
@@ -386,11 +470,22 @@ describe("the reducer", () => {
         const counts = got ? taken : refused;
         counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
         expect(state.steps, where).toBe(rules.steps);
-        expect(state.toolCalls, where).toBe(rules.started);
+        expect(state.toolCalls, where).toBe(rules.started + rules.below.calls);
+        expect(state.childSteps, where).toBe(rules.below.steps);
+        const { limits, budgets } = state.charges;
+        expect(budgets.get("__proto__") ?? 0, where).toBe(rules.money);
+        const sorted = (times: number[]) => times.toSorted((a, b) => a - b);
+        expect(sorted([...limits.values()].flat()), where).toEqual(
+          sorted(rules.times),
+        );
       }
-      expect(state.usage.inputTokens).toBe(7 * rules.responses);
-      expect(state.costUsd).toBeCloseTo(0.5 * rules.responses);
-      expect(state.lost.outputTokens).toBe(20 * rules.lost);
+      expect(state.usage.inputTokens).toBe(
+        7 * rules.responses + rules.below.tokens,
+      );
+      expect(state.costUsd).toBeCloseTo(
+        0.5 * rules.responses + rules.below.cost,
+      );
+      expect(state.lost.outputTokens).toBe(20 * rules.lost + rules.below.lost);
       const results = state.messages.flatMap((message) =>
         message.role === "user"
           ? message.content.filter((part) => part.type === "tool-result")
@@ -414,8 +509,8 @@ describe("the reducer", () => {
     for (const type of refused.keys()) {
       expect(taken.get(type) ?? 0, type).toBeGreaterThan(5);
     }
-    expect(taken.size).toBe(18);
-    expect(refused.size).toBe(18);
+    expect(taken.size).toBe(19);
+    expect(refused.size).toBe(19);
   });
 
   it("does not take a record out of its place", () => {

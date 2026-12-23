@@ -1,4 +1,10 @@
-import { constants, type Dirent, type Stats } from "node:fs";
+import {
+  constants,
+  type Dirent,
+  lstatSync,
+  readlinkSync,
+  type Stats,
+} from "node:fs";
 import {
   type FileHandle,
   lstat,
@@ -16,7 +22,8 @@ import { resolveInside } from "../../adapters/reference/jail.ts";
 import { GauntletError } from "../../base/errors.ts";
 
 export type Protected = {
-  // Relative to the workspace, or absolute.
+  // Relative to the workspace, or absolute. When it is a link, what it leads
+  // to is protected as well.
   readonly path: string;
   // "hidden" cannot be read, listed, or written.
   readonly mode: "read-only" | "hidden";
@@ -37,6 +44,17 @@ type Located = {
   readonly shown: string;
   readonly stats: Stats | undefined;
 };
+
+// A place that a guarded path is at, or that it goes through.
+type Spot = {
+  readonly path: string;
+  readonly mode: Protected["mode"];
+  // undefined when nothing is there.
+  readonly inode: string | undefined;
+};
+
+// As many as Linux follows.
+const MAX_LINKS = 40;
 
 // open(2) of macOS: fail when any part of the path is a link. Node has no name
 // for it and hands it through.
@@ -89,14 +107,14 @@ export class Workspace {
         "the workspace is not a directory",
       );
     }
-    return new Workspace(
-      root,
-      platform,
-      guarded.map((item) => ({
+    return new Workspace(root, platform, [
+      ...guarded.map((item) => ({
         ...item,
         path: path.resolve(root, item.path),
       })),
-    );
+      // By name it is guarded anywhere. Here it is guarded as a link too.
+      { path: path.join(root, ".git"), mode: "read-only" },
+    ]);
   }
 
   async locate(given: string, use: "read" | "write"): Promise<Located> {
@@ -123,11 +141,7 @@ export class Workspace {
     if (!isInside(this.root, real)) {
       throw new Refused("the path leaves the workspace");
     }
-    const guard = await this.#guardOf(real);
-    if (guard === "hidden") throw new Refused(`${shown} is not for this agent`);
-    if (guard === "read-only" && use === "write") {
-      throw new Refused(`${shown} is read-only for this agent`);
-    }
+    this.#admit(real, shown, use);
     const stats = await lstat(real).catch(() => undefined);
     return { real, shown, stats };
   }
@@ -145,6 +159,8 @@ export class Workspace {
       const stats = await handle.stat();
       if (stats.isDirectory()) throw new Refused(`${shown} is a directory`);
       if (!stats.isFile()) throw new Refused(`${shown} is not a regular file`);
+      // Something else may have come to this place since it was looked at.
+      this.#admit(real, shown, "read", inodeOf(stats));
       if (stats.size > maxBytes) {
         throw new Refused(
           `${shown} has ${stats.size} bytes, and the limit is ${maxBytes}`,
@@ -217,6 +233,8 @@ export class Workspace {
       if (before && !sameFile(before, await lstat(target))) {
         throw new Refused(`${shown} was changed by someone else`);
       }
+      // A guard may be a link that leads here only now.
+      this.#admit(real, shown, "write");
       await rename(path.join(base, temporary), target);
       renamed = true;
       // The rename is durable only once the directory is.
@@ -247,6 +265,7 @@ export class Workspace {
     try {
       const base =
         this.#platform === "linux" ? `/proc/self/fd/${handle.fd}` : real;
+      const spots = this.#spots();
       const entries: Entry[] = [];
       let whole = true;
       for await (const entry of await opendir(base)) {
@@ -254,7 +273,8 @@ export class Workspace {
           whole = false;
           break;
         }
-        if ((await this.#guardOf(path.join(real, entry.name))) !== "hidden") {
+        const at = path.join(real, entry.name);
+        if (this.#guardOf(at, spots) !== "hidden") {
           entries.push({ name: entry.name, kind: kindOf(entry) });
         }
       }
@@ -310,21 +330,54 @@ export class Workspace {
     }
   }
 
-  // The strictest rule for a path or for a directory it is in. By name, for
-  // what is not on disk yet, and by inode, because a disk that takes two
-  // spellings for one file does not say so.
-  async #guardOf(real: string): Promise<Protected["mode"] | undefined> {
-    let mode: Protected["mode"] | undefined;
-    const inodes = await Promise.all(
-      this.#protected.map((item) => inodeOf(item.path)),
+  // Throws unless the path may be used so. `opened` is the inode of what was
+  // opened there.
+  #admit(
+    real: string,
+    shown: string,
+    use: "read" | "write",
+    opened?: string,
+  ): void {
+    const spots = this.#spots();
+    const guard = this.#guardOf(real, spots, opened);
+    if (guard === "hidden") throw new Refused(`${shown} is not for this agent`);
+    if (use === "read") return;
+    // A file in the place of a directory would cut a guarded path off.
+    const isOnTheWay = spots.some(
+      (spot) => spot.path !== real && isInside(fold(real), fold(spot.path)),
     );
+    if (guard === "read-only" || isOnTheWay) {
+      throw new Refused(`${shown} is read-only for this agent`);
+    }
+  }
+
+  // Where the guarded paths are now. A link can be made or changed at any
+  // time, so this is asked again for each check. It does not wait for the
+  // disk in turns: nothing in this process gets in between.
+  #spots(): readonly Spot[] {
+    return this.#protected.flatMap(follow);
+  }
+
+  // The strictest rule for a path or for a directory it is in. By name, for
+  // what is not on disk yet, and by inode, for the other names that a hard
+  // link or a disk that takes two spellings gives to one file.
+  #guardOf(
+    real: string,
+    spots: readonly Spot[],
+    opened?: string,
+  ): Protected["mode"] | undefined {
+    let mode: Protected["mode"] | undefined;
     for (let at = real; isInside(this.root, at); at = path.dirname(at)) {
-      const inode = await inodeOf(at);
-      for (const [index, item] of this.#protected.entries()) {
+      const stats = statsOf(at);
+      const inodes = [
+        ...(stats ? [inodeOf(stats)] : []),
+        ...(at === real && opened !== undefined ? [opened] : []),
+      ];
+      for (const spot of spots) {
         const same =
-          fold(at) === fold(item.path) ||
-          (inode !== undefined && inode === inodes[index]);
-        if (same && mode !== "hidden") mode = item.mode;
+          fold(at) === fold(spot.path) ||
+          (spot.inode !== undefined && inodes.includes(spot.inode));
+        if (same && mode !== "hidden") mode = spot.mode;
       }
       // What git runs is in there. A write to it is a command that runs later.
       if (mode === undefined && fold(path.basename(at)) === ".git") {
@@ -336,17 +389,80 @@ export class Workspace {
   }
 }
 
-function fold(name: string): string {
-  return name.normalize("NFKC").toLowerCase();
+// Goes down a guarded path one name at a time, as the kernel does, and
+// returns each link on it and the place it ends at. realpath would leave out
+// the links, and says nothing about a link that leads to a file that is not
+// there yet.
+function follow({ path: target, mode }: Protected): Spot[] {
+  const { root } = path.parse(target);
+  const spots: Spot[] = [];
+  let names = namesOf(target);
+  let at = root;
+  let links = 0;
+  while (names.length > 0) {
+    const [name = "", ...rest] = names;
+    names = rest;
+    const next = path.join(at, name);
+    const stats = statsOf(next);
+    if (!stats) {
+      const end = path.join(next, ...rest);
+      return [...spots, { path: end, mode, inode: undefined }];
+    }
+    if (!stats.isSymbolicLink()) {
+      at = next;
+      continue;
+    }
+    links += 1;
+    if (links > MAX_LINKS) throw unresolved();
+    // Of a link on the way only the link itself is guarded.
+    spots.push({
+      path: next,
+      mode: rest.length === 0 ? mode : "read-only",
+      inode: inodeOf(stats),
+    });
+    const to = targetOf(next);
+    if (path.isAbsolute(to)) at = root;
+    names = [...namesOf(to), ...rest];
+  }
+  const stats = statsOf(at);
+  return [...spots, { path: at, mode, inode: stats && inodeOf(stats) }];
 }
 
-async function inodeOf(target: string): Promise<string | undefined> {
+function namesOf(target: string): string[] {
+  return target.split(path.sep).filter((name) => name !== "" && name !== ".");
+}
+
+// undefined when nothing is there. Any other reason not to see it may hide a
+// guarded file, so then nothing is let through.
+function statsOf(target: string): Stats | undefined {
   try {
-    const { dev, ino } = await lstat(target);
-    return `${dev}:${ino}`;
-  } catch {
-    return undefined;
+    return lstatSync(target);
+  } catch (error) {
+    if (codeOf(error) === "ENOENT") return undefined;
+    throw unresolved();
   }
+}
+
+function targetOf(link: string): string {
+  try {
+    return readlinkSync(link);
+  } catch {
+    throw unresolved();
+  }
+}
+
+function unresolved(): Refused {
+  return new Refused("a guarded path of the workspace cannot be resolved");
+}
+
+function inodeOf({ dev, ino }: Stats): string {
+  return `${dev}:${ino}`;
+}
+
+// Upper case first: it makes one spelling of letters that have two in lower
+// case, as a disk does that ignores case.
+function fold(name: string): string {
+  return name.normalize("NFKC").toUpperCase().toLowerCase();
 }
 
 function isInside(root: string, target: string): boolean {

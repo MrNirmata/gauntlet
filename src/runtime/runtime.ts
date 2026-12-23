@@ -5,6 +5,7 @@ import { type IdSource, idSource } from "../base/ids.ts";
 import { type Logger, silentLogger } from "../base/log.ts";
 import { type Journal, STREAMS } from "../journal/types.ts";
 import {
+  type Above,
   type Agent,
   type ChildAgent,
   type ChildOutcome,
@@ -14,11 +15,23 @@ import {
   type ReadyAgent,
   readyAgent,
 } from "./agent.ts";
+import {
+  type Charges,
+  NO_CHARGES,
+  storeCharges,
+  sumCharges,
+} from "./charges.ts";
 import { type Driven, Driver, type DriverDeps } from "./driver.ts";
 import type { RunEvent, Spent } from "./events.ts";
 import { narrowLimits, storeLimits } from "./limits.ts";
 import { RunLog, runStream } from "./run-log.ts";
-import { type RunState, snapshotOf, statusOf, wakeTime } from "./state.ts";
+import {
+  type Call,
+  type RunState,
+  snapshotOf,
+  statusOf,
+  wakeTime,
+} from "./state.ts";
 import type { RunLimits, RunSnapshot, RunSpec } from "./types.ts";
 
 export type RuntimeOptions = {
@@ -158,6 +171,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     ready: ReadyAgent | undefined,
     log: RunLog,
     signals: DriveSignals,
+    above: Above = { session: log.runId, charges: NO_CHARGES },
   ): Promise<Driven> => {
     const { state } = log;
     // Nothing to do. Taking the lease to find that out would write two
@@ -169,7 +183,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         ...(wakeAt === undefined ? {} : { wakeAt }),
       };
     }
-    return new Driver(deps, log, ready, signals).run();
+    return new Driver(deps, log, ready, signals, above).run();
   };
 
   // Whether a run that waits has got what it waits for.
@@ -222,7 +236,18 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         parent: { runId: state.runId, call: call.id },
       },
     );
-    await driveWhenFree(ready, log, signals);
+    if (!isChildOf(log.state, state, call)) {
+      const text = `Not run: there is another run with the id ${runId}.`;
+      return {
+        kind: "ended",
+        result: { text, isError: true },
+        spent: NOTHING_SPENT,
+      };
+    }
+    await driveWhenFree(ready, log, signals, {
+      session: parent.above.session,
+      charges: sumCharges([parent.above.charges, state.charges]),
+    });
     const after = log.state;
     if (!after.ended) {
       const { until, reason = "drain" } = after.paused ?? {};
@@ -256,10 +281,11 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     ready: ReadyAgent | undefined,
     log: RunLog,
     signals: DriveSignals,
+    above?: Above,
   ): Promise<void> => {
     for (;;) {
       try {
-        await driveLog(ready, log, signals);
+        await driveLog(ready, log, signals, above);
         return;
       } catch (error) {
         const until = isGauntletError(error, "conflict")
@@ -284,10 +310,30 @@ export function createRuntime(options: RuntimeOptions): Runtime {
         : [{ type: "run.cancel-requested", data: { by, reason } }],
     );
 
-  const cancelChild: Children["cancel"] = async (parent, call, reason) => {
+  const openChild = async (
+    parent: RunState,
+    call: Call,
+  ): Promise<RunLog | undefined> => {
     const runId = childRunId(parent.runId, call.id);
     if (journal.version(runStream(runId)) === 0) return undefined;
     const log = await open(runId);
+    return isChildOf(log.state, parent, call) ? log : undefined;
+  };
+
+  const chargesOf: Children["charges"] = async (parent, call) => {
+    const log = await openChild(parent, call);
+    if (!log) return NO_CHARGES;
+    const { state } = log;
+    const all: Charges[] = [state.charges];
+    for (const open of state.ended ? [] : state.calls) {
+      if (open.phase !== "done") all.push(await chargesOf(state, open));
+    }
+    return sumCharges(all);
+  };
+
+  const cancelChild: Children["cancel"] = async (parent, call, reason) => {
+    const log = await openChild(parent, call);
+    if (!log) return undefined;
     if (!log.state.ended) {
       await requestCancel(log, `run ${parent.runId}`, reason);
       await driveWhenFree(undefined, log, {});
@@ -309,7 +355,7 @@ export function createRuntime(options: RuntimeOptions): Runtime {
     toolTimeoutMs: positive("toolTimeoutMs", toolTimeoutMs),
     maxParallel: positive("maxParallel", maxParallel),
     maxDepth,
-    children: { run: runChild, cancel: cancelChild },
+    children: { run: runChild, charges: chargesOf, cancel: cancelChild },
   };
 
   const start: Runtime["start"] = async (agent, input, given = {}) => {
@@ -464,6 +510,22 @@ export function childRunId(runId: string, call: string): string {
   return `${runId}-${call}`;
 }
 
+// Anybody can start a run with a name that looks like the one of a child.
+function isChildOf(state: RunState, parent: RunState, call: Call): boolean {
+  return state.parent?.runId === parent.runId && state.parent.call === call.id;
+}
+
+const NOTHING_SPENT: Spent = {
+  usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+  costUsd: 0,
+  lost: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+  steps: 0,
+  toolCalls: 0,
+  charges: storeCharges(NO_CHARGES),
+  effects: false,
+};
+
+// Complete once the run has ended: its own children end before it does.
 function spentBy(state: RunState): Spent {
   return {
     usage: state.usage,
@@ -471,6 +533,7 @@ function spentBy(state: RunState): Spent {
     lost: state.lost,
     steps: state.steps + state.childSteps,
     toolCalls: state.toolCalls,
+    charges: storeCharges(state.charges),
     effects: state.effects,
   };
 }

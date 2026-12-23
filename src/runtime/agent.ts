@@ -4,6 +4,7 @@ import type { ModelClient, ToolSpec } from "../models/types.ts";
 import type { ToolEffect } from "../policy/types.ts";
 import { type Authorize, askUnlessRead } from "./authorize.ts";
 import { DEFAULT_ARGUMENT_BYTES, type Toolbox, toolbox } from "./calls.ts";
+import type { Charges } from "./charges.ts";
 import type { DataOf, Spent } from "./events.ts";
 import { checkLimits } from "./limits.ts";
 import type { Call, RunState } from "./state.ts";
@@ -244,15 +245,32 @@ export type ChildOutcome =
       readonly until?: number;
     };
 
+// What a run has to know of the runs above it.
+export type Above = {
+  // The first run of the tree. A policy sees it as the session.
+  readonly session: string;
+  // What they have used of the limits and budgets of the policy. A run makes
+  // no other call while a child of it runs, so this cannot change until the
+  // child is left.
+  readonly charges: Charges;
+};
+
 // What a driver needs from the runtime to run a tool that is an agent.
 export type Children = {
   run(
-    parent: { readonly state: RunState; readonly ready: ReadyAgent },
+    parent: {
+      readonly state: RunState;
+      readonly ready: ReadyAgent;
+      readonly above: Above;
+    },
     call: Call,
     tool: Tool,
     args: JsonObject,
     signals: DriveSignals,
   ): Promise<ChildOutcome>;
+  // What the child of a call and all below it have used so far. It is not in
+  // the state of the parent before the child has ended.
+  charges(parent: RunState, call: Call): Promise<Charges>;
   // Ends the child of a call, if it has one, and says what it used.
   cancel(
     parent: RunState,

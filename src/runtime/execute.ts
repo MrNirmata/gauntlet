@@ -106,6 +106,18 @@ export function isRefusal(error: unknown): boolean {
   return isGauntletError(error) && REFUSALS.has(error.code);
 }
 
+// The policy can make a timeout shorter and not longer.
+export function shortest(
+  ownMs: number,
+  obligations: readonly Obligation[],
+): number {
+  return obligations.reduce(
+    (least, item) =>
+      item.kind === "timeout" ? Math.min(least, item.ms) : least,
+    ownMs,
+  );
+}
+
 // The patterns a policy wants hidden. All of them are looked for in the same
 // text: one after the other, the mark left by the first can break up what the
 // second would have found.

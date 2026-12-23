@@ -174,15 +174,15 @@ export async function loadAgent(
   const at = (relative: string): string => path.resolve(home, relative);
   const policy = given.policy === undefined ? undefined : at(given.policy);
   const { files, commands } = given.tools ?? {};
+  const rules = policy === undefined ? undefined : authorizeWith(policy);
   const tools: Tool[] = [];
   if (files) {
     const guarded: Protected[] = [
       { path: deps.stateDir, mode: "hidden" },
       // An agent that can write these makes its own rules.
-      { path: realpathSync(file), mode: "read-only" },
-      ...(policy === undefined
-        ? []
-        : [{ path: policy, mode: "read-only" } as const]),
+      ...[path.resolve(file), ...(rules?.files ?? [])].map(
+        (item) => ({ path: item, mode: "read-only" }) as const,
+      ),
       ...(files.hidden ?? []).map(
         (item) => ({ path: item, mode: "hidden" }) as const,
       ),
@@ -240,7 +240,7 @@ export async function loadAgent(
     ...agentOf(given, deps),
     name: given.name,
     tools,
-    ...(policy === undefined ? {} : { authorize: authorizeWith(policy) }),
+    ...(rules ? { authorize: rules.authorize } : {}),
   };
 }
 
@@ -291,9 +291,21 @@ function scripted(replies: readonly ScriptedReply[]): ModelClient {
   });
 }
 
-function authorizeWith(file: string): NonNullable<Agent["authorize"]> {
-  const loaded = loadPolicy(file, fileLoader());
-  if (loaded.ok) return fromPolicy(loaded.policy);
+// With the files the rules come from, each by the path it was asked for.
+function authorizeWith(file: string): {
+  readonly authorize: NonNullable<Agent["authorize"]>;
+  readonly files: readonly string[];
+} {
+  const files = [file];
+  const loader = fileLoader();
+  const loaded = loadPolicy(file, {
+    resolve(spec, from) {
+      files.push(path.resolve(path.dirname(from), spec));
+      return loader.resolve(spec, from);
+    },
+    read: (id) => loader.read(id),
+  });
+  if (loaded.ok) return { authorize: fromPolicy(loaded.policy), files };
   throw new GauntletError(
     "invalid-config",
     `${loaded.diagnostics.map(formatDiagnostic).join("")}${file} does not compile`,
