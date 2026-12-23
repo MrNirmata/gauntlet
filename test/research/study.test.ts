@@ -21,7 +21,7 @@ import {
 } from "../../src/research/study.ts";
 import { trialLedger } from "../../src/research/trials.ts";
 import type { EvidenceBundle } from "../../src/research/types.ts";
-import { chooseUniverse } from "../../src/research/universe.ts";
+import { chooseUniverse, isPicked } from "../../src/research/universe.ts";
 import {
   readBundle,
   verifyBundle,
@@ -231,6 +231,13 @@ describe("the universe", () => {
     expect(
       codeOf(() => chooseUniverse(data, { topByVolume: 2, bars: 21 }, 20)),
     ).toBe("invalid-config");
+  });
+
+  it("is picked by hand when a symbol is left out, however often others are named", () => {
+    const picked = (...symbols: string[]) => isPicked({ symbols }, data);
+    expect(picked("THIN", "WIDE")).toBe(true);
+    expect(picked("THIN", "WIDE", "WIDE")).toBe(true);
+    expect(picked("THIN", "WIDE", "LATE")).toBe(false);
   });
 
   it("refuses a symbol that is not there", () => {

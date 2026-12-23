@@ -68,13 +68,13 @@ The test samples 8 bars. A leak that shows in every bar is found at the first of
 
 ### Trials
 
-The count in the deflated Sharpe ratio is that of the ledger and not of the study. The ledger is a journal, so a trial that is written stays written. A trial is a strategy, its parameters, the data, and the settings of the study. The same one run again is not another. Every study that shares the directory raises the bar for the next one, and cutting the grid down to its winner in a new study adds a trial and removes none.
+The count in the deflated Sharpe ratio is that of the ledger and not of the study. The ledger is a journal, so a trial that is written stays written. A trial is a strategy, its parameters, the data, and the settings of the study. The same one run again is not another. The first time a study is judged, the ledger writes down how many trials it holds, and that is the count the study gets, also when it is run again later. So every study that shares the directory raises the bar for the next one, and a new study with only the winner of an old grid is judged against all that was tried.
 
 The published recipe takes the variance of the Sharpe ratios of all trials. Here it is one over the number of observations, which is the variance of the ratio of a worthless trial. With the variance of the trials, strategies that lose to costs made the bar so high that the momentum market with 3 did not pass once in five studies, although its strategies had shown a Sharpe ratio of about 6. Many copies of one configuration would have made it too low. This was changed on synthetic markets, before the study on real data was run. The number of observations is reduced when returns follow each other.
 
 ### Holdout
 
-The last fifth of the data is cut off before anything runs, and strategies get a copy that ends there. It is opened only for strategies that pass the other 15 gates. The opening is written to the ledger before the data is handed out. A second study that opens an overlapping holdout of a dataset with the same name gets opening number 2, and fails. Running the same study again is the same look.
+The last fifth of the data is cut off before anything runs, and strategies get a copy that ends there. It is opened only for strategies that pass the other 15 gates. The opening is written to the ledger before the data is handed out. A second study that opens a holdout with one of the same symbols over some of the same time gets opening number 2, and fails, whatever its dataset is called. A holdout of other symbols counts as new, although coins move together and a look at one says something about the rest. Running the same study again is the same look.
 
 Nothing stops a person from reading the file. The record is about looks through this pipeline.
 

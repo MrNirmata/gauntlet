@@ -61,6 +61,6 @@ export function isPicked(universe: Universe, data: MarketData): boolean {
   return (
     universe !== "all" &&
     "symbols" in universe &&
-    universe.symbols.length < data.candles.size
+    new Set(universe.symbols).size < data.candles.size
   );
 }

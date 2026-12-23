@@ -297,6 +297,7 @@ export async function runStudy(options: StudyOptions): Promise<StudyResult> {
       study: specDigest(spec),
       dataset,
       name: options.data.manifest.name,
+      symbols: [...data.candles.keys()].sort(),
       from: window.holdoutAt,
       to: window.endAt,
     });

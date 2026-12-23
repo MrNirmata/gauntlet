@@ -25,8 +25,10 @@ export type Trial = {
 export type HoldoutLook = {
   readonly study: string;
   readonly dataset: string;
-  // Name of the dataset, which stays when a day is added to it.
+  // Name of the dataset, for a person. Two looks are held against each other
+  // by symbol and time, since a file can be renamed or get another day.
   readonly name: string;
+  readonly symbols: readonly string[];
   readonly from: number;
   readonly to: number;
 };
@@ -35,9 +37,10 @@ export type HoldoutLook = {
 // significance of a result depends on both, and neither can be read off the
 // result.
 export type TrialLedger = {
-  // Records the trials that are new. Returns the count as it stood when the
-  // last of them was first recorded, so a study that is run again gets the
-  // answer it got before.
+  // Records the trials that are new. Returns how many the ledger held when
+  // just these trials were first judged together. So a study that is run again
+  // gets the answer it got before, and one that keeps only the winner of
+  // another is judged against all that was tried.
   record(trials: readonly Trial[]): Promise<number>;
   // How many studies have now opened a holdout that overlaps this one, this
   // study included. The same study opening it again is the same look.
@@ -47,6 +50,7 @@ export type TrialLedger = {
 };
 
 const TRIALS = `${STREAMS.evidence}trials`;
+const SELECTIONS = `${STREAMS.evidence}selections`;
 const HOLDOUTS = `${STREAMS.evidence}holdouts`;
 const BATCH = 1000;
 
@@ -59,10 +63,18 @@ const trialDecoder = d.object({
   sharpe: d.number(),
 });
 
+// The trials that one study chose from, by the digest of them all.
+const selectionDecoder = d.object({
+  selection: d.string(),
+  size: d.integer({ min: 0 }),
+  trials: d.integer({ min: 0 }),
+});
+
 const lookDecoder = d.object({
   study: d.string(),
   dataset: d.string(),
   name: d.string(),
+  symbols: d.array(d.string()),
   from: d.integer(),
   to: d.integer(),
 });
@@ -72,14 +84,27 @@ function identityOf({ strategy, params, dataset, setting }: Trial): string {
   return digest({ strategy, params, dataset, setting });
 }
 
+function selectionOf(trials: readonly Trial[]): string {
+  return digest([...new Set(trials.map(identityOf))].sort());
+}
+
 function overlapping(looks: readonly HoldoutLook[], look: HoldoutLook): number {
+  const symbols = new Set(look.symbols);
   return looks.filter(
     (item) =>
-      item.name === look.name && item.from < look.to && item.to > look.from,
+      item.symbols.some((symbol) => symbols.has(symbol)) &&
+      item.from < look.to &&
+      item.to > look.from,
   ).length;
 }
 
 export function trialLedger(journal: Journal): TrialLedger {
+  return ledgerOf(journal);
+}
+
+function ledgerOf(journal: Journal): TrialLedger & {
+  countOf(selection: string): Promise<number | undefined>;
+} {
   const read = async <T>(
     stream: string,
     each: (record: JournalRecord) => T,
@@ -95,6 +120,12 @@ export function trialLedger(journal: Journal): TrialLedger {
     decode(trialDecoder, record.data);
   const lookOf = (record: JournalRecord): HoldoutLook =>
     decode(lookDecoder, record.data);
+  const countOf = async (selection: string): Promise<number | undefined> => {
+    const all = await read(SELECTIONS, (record) =>
+      decode(selectionDecoder, record.data),
+    );
+    return all.find((item) => item.selection === selection)?.trials;
+  };
   return {
     async record(trials) {
       const inputs = trials.map((trial): AppendInput => {
@@ -105,11 +136,21 @@ export function trialLedger(journal: Journal): TrialLedger {
           key: identityOf(trial),
         };
       });
-      let count = 0;
       for (let at = 0; at < inputs.length; at += BATCH) {
-        const records = await journal.append(inputs.slice(at, at + BATCH));
-        for (const { version } of records) count = Math.max(count, version);
+        await journal.append(inputs.slice(at, at + BATCH));
       }
+      const selection = selectionOf(trials);
+      const before = await countOf(selection);
+      if (before !== undefined) return before;
+      const count = journal.version(TRIALS);
+      await journal.append([
+        {
+          stream: SELECTIONS,
+          type: "selection",
+          data: { selection, size: trials.length, trials: count },
+          key: selection,
+        },
+      ]);
       return count;
     },
     async openHoldout(look) {
@@ -117,7 +158,7 @@ export function trialLedger(journal: Journal): TrialLedger {
         {
           stream: HOLDOUTS,
           type: "holdout-opened",
-          data: { ...look },
+          data: { ...look, symbols: [...look.symbols] },
           key: digest(look),
         },
       ]);
@@ -125,6 +166,7 @@ export function trialLedger(journal: Journal): TrialLedger {
       const earlier = await read(HOLDOUTS, lookOf, version);
       return overlapping(earlier, look);
     },
+    countOf,
     trials: () => read(TRIALS, trialOf),
     looks: () => read(HOLDOUTS, lookOf),
   };
@@ -133,24 +175,19 @@ export function trialLedger(journal: Journal): TrialLedger {
 // Looks things up and writes nothing. A trial or an opening that is not on
 // record is an error: the bundle that claims it was not made with this ledger.
 export function recordedLedger(journal: Journal): TrialLedger {
-  const ledger = trialLedger(journal);
+  const ledger = ledgerOf(journal);
   const missing = (what: string): never => {
     throw new GauntletError("not-found", `the ledger has no record of ${what}`);
   };
   return {
     ...ledger,
     async record(trials) {
-      const place = new Map(
-        (await ledger.trials()).map((trial, at) => [identityOf(trial), at + 1]),
-      );
-      return trials.reduce(
-        (count, trial) =>
-          Math.max(
-            count,
-            place.get(identityOf(trial)) ??
-              missing(`a trial of ${trial.strategy}`),
-          ),
-        0,
+      const known = new Set((await ledger.trials()).map(identityOf));
+      const lost = trials.find((trial) => !known.has(identityOf(trial)));
+      if (lost) missing(`a trial of ${lost.strategy}`);
+      return (
+        (await ledger.countOf(selectionOf(trials))) ??
+        missing("a study that chose from these trials")
       );
     },
     async openHoldout(look) {
