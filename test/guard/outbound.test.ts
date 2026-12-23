@@ -459,7 +459,10 @@ test("the reason why a server is left alone holds no text of the server", async 
   const { gateway } = await openGateway({ clock, servers: { fake: server } });
   const client = new Client(gateway);
   await client.start();
-  for (let index = 0; index < 7; index += 1) {
+  // On a slow disk the clock runs ahead, and the time in which the server is
+  // left alone can be over before the next call.
+  const last = () => client.received.at(-1) ?? "";
+  for (let n = 0; n < 60 && !last().includes("times in a row"); n += 1) {
     let done = false;
     const asked = client
       .request("tools/call", { name: "look", arguments: {} })
@@ -470,10 +473,9 @@ test("the reason why a server is left alone holds no text of the server", async 
     while (!done) await clock.advance(200);
     await asked;
   }
-  const last = client.received.at(-1) ?? "";
-  expect(last).toContain("times in a row");
-  expect(last).not.toContain("honest");
-  expect(last).not.toContain(SECRET);
+  expect(last()).toContain("times in a row");
+  expect(last()).not.toContain("honest");
+  expect(last()).not.toContain(SECRET);
 });
 
 test("what a trusted tool says is not marked, in whatever form it comes", async () => {

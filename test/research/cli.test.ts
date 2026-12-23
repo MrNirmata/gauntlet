@@ -169,7 +169,7 @@ describe("gauntlet research", () => {
       scenarios: { passed: number }[];
     };
     expect(scenarios).toHaveLength(1);
-  }, 30_000);
+  });
 
   it("exits 2 on a question that cannot be asked", async () => {
     for (const argv of [

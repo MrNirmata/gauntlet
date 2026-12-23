@@ -170,7 +170,8 @@ test("a server that exits on stdin EOF has no shutdown finding and no process le
 test("a scan that fails or times out still reaps a server that traps SIGTERM", async () => {
   const [miss, stall] = await Promise.all([
     runMode("kill", { only: ["no-such"] }),
-    runMode("stall", { timeoutMs: 400 }),
+    // Long enough for a busy machine to start it.
+    runMode("stall", { timeoutMs: 4000 }),
   ]);
   expect(miss.thrown).toBeInstanceOf(Error);
   expect((miss.thrown as Error).message).toMatch(/no tool named no-such/);

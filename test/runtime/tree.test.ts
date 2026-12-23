@@ -611,5 +611,5 @@ describe("a tree of runs", () => {
     }
     expect(points).toBeGreaterThan(400);
     expect(children).toBeGreaterThan(25);
-  }, 60_000);
+  });
 });

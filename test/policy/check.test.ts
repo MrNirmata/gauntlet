@@ -262,7 +262,7 @@ describe("any tree the grammar can write", () => {
       const result = load(text);
       if (result.ok) lint(result.policy);
     }
-  }, 20_000);
+  });
 });
 
 describe("include", () => {

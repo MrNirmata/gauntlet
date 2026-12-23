@@ -80,7 +80,7 @@ test("of many processes that find a dead owner one gets the journal", async () =
   const said = others.map((item) => item.said).sort();
   for (const { child } of others) child.kill("SIGKILL");
   expect(said).toEqual([...Array(5).fill("conflict"), "open"]);
-}, 30_000);
+});
 
 test("the same process cannot open a journal for writing twice", async () => {
   const dir = tempDir();

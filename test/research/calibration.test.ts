@@ -27,12 +27,12 @@ describe("the pipeline on markets of known truth", () => {
   it("finds an effect that is large enough", async () => {
     const found = await calibrate(momentumScenario(3), { seeds: 8 });
     expect(found.passed).toBeGreaterThanOrEqual(6);
-  }, 60_000);
+  });
 
   it("does not find one that is lost in the noise", async () => {
     const found = await calibrate(momentumScenario(0.5), { seeds: 6 });
     expect(found.passed).toBeLessThanOrEqual(1);
-  }, 60_000);
+  });
 });
 
 describe("planted mistakes", () => {

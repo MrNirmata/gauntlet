@@ -133,7 +133,7 @@ describe("attribution", () => {
     }
     expect(fills).toBeGreaterThan(1000);
     expect(withTransfers).toBeGreaterThan(20);
-  }, 60_000);
+  });
 
   it("adds up from any moment on", async () => {
     const data = market({ bars: 160 });

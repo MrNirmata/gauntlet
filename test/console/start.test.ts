@@ -130,7 +130,7 @@ describe("gauntlet console demo", () => {
       reference: "1.000",
       careless: "0.600",
     });
-  }, 30_000);
+  });
 
   it("does not touch a directory that is there", async () => {
     const dir = tempDir();

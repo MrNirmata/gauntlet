@@ -333,4 +333,4 @@ test("an archive that stops at any step loses nothing and can be done again", as
     }
     expect(step).toBeLessThan(100);
   }
-}, 60_000);
+});
