@@ -83,7 +83,20 @@ class Adversary {
       tif: prng.pick(["gtc", "gtc", "ioc", "ioc", "post-only"]),
       reduceOnly,
       ...(prng.chance(0.1)
-        ? { trigger: { price, kind: prng.pick(["stop", "take-profit"]) } }
+        ? {
+            trigger: {
+              // Mostly not the price, and on either side of the mark.
+              price: prng.chance(0.3)
+                ? price
+                : fixed(
+                    (
+                      mark *
+                      (1 + prng.pick([-0.2, -0.04, 0.04, 0.2]))
+                    ).toPrecision(5),
+                  ),
+              kind: prng.pick(["stop", "take-profit"]),
+            },
+          }
         : {}),
     };
   }

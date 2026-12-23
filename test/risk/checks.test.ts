@@ -174,6 +174,23 @@ const EDGES: readonly Edge[] = [
       ],
     ],
     fail: [
+      // A trigger the mark has passed does not wait, and would let the caller
+      // choose what its price is compared with.
+      ...(
+        [
+          ["buy", "take-profit", 60_000],
+          ["buy", "take-profit", 50_000],
+          ["buy", "stop", 50_000],
+          ["sell", "take-profit", 40_000],
+          ["sell", "stop", 60_000],
+        ] as const
+      ).map(([side, kind, at]): [OrderRequest, object] => [
+        (side === "buy" ? buy : (more: object) => sell("0.1", more))({
+          price: fixed(at),
+          trigger: { price: fixed(at), kind },
+        }),
+        {},
+      ]),
       [buy({ price: fixed(52_501) }), {}],
       [buy({ price: fixed(47_499) }), {}],
       [

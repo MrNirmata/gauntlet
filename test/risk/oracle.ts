@@ -15,6 +15,8 @@ type Order = {
   readonly size: number;
   readonly price: number;
   readonly trigger: number;
+  // Whether the trigger waits for the mark to rise, or for it to fall.
+  readonly rising: boolean;
   readonly reduceOnly: boolean;
   readonly origin: string;
 };
@@ -93,6 +95,7 @@ export class Oracle {
       size: Number(raw.size),
       price: Number(raw.price),
       trigger: Number(trigger?.price ?? 0),
+      rising: (raw.side === "buy") === (trigger?.kind === "stop"),
       reduceOnly: raw.reduceOnly === true,
       origin: String((body.inputs as JsonObject).origin),
     });
@@ -160,6 +163,12 @@ export class Oracle {
 
     const mark = markOf(order.symbol);
     const from = order.trigger || mark;
+    if (order.trigger) {
+      expect(
+        order.rising ? mark < order.trigger : mark > order.trigger,
+        "has a trigger that does not wait",
+      );
+    }
     expect(
       Math.abs(order.price - from) / from <= limits.priceCollar + SLACK,
       "is outside the collar",

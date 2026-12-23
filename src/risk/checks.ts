@@ -12,6 +12,7 @@ import {
   ZERO,
 } from "../base/fixed.ts";
 import { isValidPrice, isValidSize } from "../market/price.ts";
+import { isTriggered } from "../venue/triggers.ts";
 import type { OrderRequest } from "../venue/types.ts";
 import { floorOf, type RiskConfig, ratio } from "./config.ts";
 import { dayLoss, drawdown } from "./equity.ts";
@@ -280,11 +281,22 @@ const checks: Readonly<Record<RiskCheckId, (q: Question) => Outcome>> = {
 
   "price-collar": (q) => {
     void q.value;
-    const from = q.order.trigger?.price ?? q.mark;
+    const { trigger, side } = q.order;
+    // An order that waits trades near its trigger. One that does not wait
+    // trades now, and its trigger is a number the caller picked.
+    if (trigger && isTriggered(side, trigger, q.mark)) {
+      return {
+        ok: false,
+        detail: "the trigger would fire at once, so it is no reference",
+        observed: formatFixed(trigger.price),
+        limit: formatFixed(q.mark),
+      };
+    }
+    const from = trigger?.price ?? q.mark;
     return atMost(
       ratio(abs(sub(q.order.price, from)), from),
       floorOf(q.limits.priceCollar),
-      `distance from the ${q.order.trigger ? "trigger" : "mark"}, as a fraction`,
+      `distance from the ${trigger ? "trigger" : "mark"}, as a fraction`,
     );
   },
 

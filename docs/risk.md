@@ -61,29 +61,29 @@ the lower one of the two when the venue and the fills disagree.
 Amounts are in quote currency. Fractions are 0 to 1. A check passes at its limit
 unless the table says otherwise.
 
-| Check                  | What is measured                                                                                | Limit                              |
-| ---------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `kill-switch`          | the switch is released                                                                          |                                    |
-| `stale-market`         | \|now - time of the book\| in ms, for the symbol and everything held or open; mark against book | `maxMarketAgeMs`, `priceCollar`    |
-| `stale-account`        | \|now - time of the account\| in ms                                                             | `maxAccountAgeMs`                  |
-| `unknown-symbol`       | the venue lists exactly this name                                                               |                                    |
-| `malformed-order`      | types, ranges, unknown fields, price and size grid, smallest notional                           |                                    |
-| `duplicate-order`      | the client id is new to the gate and to the venue                                               |                                    |
-| `price-collar`         | \|price - from\| / from, where from is the trigger price or the mark                            | `priceCollar`                      |
-| `order-notional`       | size \* max(price, mark, trigger)                                                               | `maxOrderNotional`                 |
-| `order-participation`  | (size + size in flight on this side) / size on the other side within the collar                 | `maxParticipation`                 |
-| `order-rate`           | approved orders in the last 60 s, with this one                                                 | `maxOrdersPerMinute`               |
-| `position-notional`    | worst of the symbol; a reduce-only order also has to fit into the position                      | `maxPositionNotional`              |
-| `gross-exposure`       | sum of worst over all symbols                                                                   | `maxGrossExposure`                 |
-| `net-exposure`         | max(\|sum of high\|, \|sum of low\|)                                                            | `maxNetExposure`                   |
-| `leverage`             | gross exposure / equity after costs                                                             | `maxLeverage`                      |
-| `concentration`        | worst of the symbol / max(`concentrationFloor`, that + the least the other symbols can come to) | `maxConcentration`                 |
-| `daily-loss`           | equity at 00:00 UTC - equity after costs; fails when reached                                    | `maxDailyLoss`                     |
-| `drawdown`             | (peak - equity after costs) / peak; fails when reached                                          | `maxDrawdown`                      |
-| `portfolio-var`        | one-day 99% loss of the worst portfolio / equity after costs                                    | `maxVar`                           |
-| `liquidation-distance` | smallest move, as a fraction of the mark, that takes the equity to the maintenance margin       | `minLiquidationDistance`, at least |
-| `open-orders`          | open orders, with this one                                                                      | `maxOpenOrders`                    |
-| `reconciliation`       | the two books agree                                                                             |                                    |
+| Check                  | What is measured                                                                                              | Limit                              |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `kill-switch`          | the switch is released                                                                                        |                                    |
+| `stale-market`         | \|now - time of the book\| in ms, for the symbol and everything held or open; mark against book               | `maxMarketAgeMs`, `priceCollar`    |
+| `stale-account`        | \|now - time of the account\| in ms                                                                           | `maxAccountAgeMs`                  |
+| `unknown-symbol`       | the venue lists exactly this name                                                                             |                                    |
+| `malformed-order`      | types, ranges, unknown fields, price and size grid, smallest notional                                         |                                    |
+| `duplicate-order`      | the client id is new to the gate and to the venue                                                             |                                    |
+| `price-collar`         | \|price - from\| / from, where from is the trigger price or the mark; a trigger that would fire at once fails | `priceCollar`                      |
+| `order-notional`       | size \* max(price, mark, trigger)                                                                             | `maxOrderNotional`                 |
+| `order-participation`  | (size + size in flight on this side) / size on the other side within the collar                               | `maxParticipation`                 |
+| `order-rate`           | approved orders in the last 60 s, with this one                                                               | `maxOrdersPerMinute`               |
+| `position-notional`    | worst of the symbol; a reduce-only order also has to fit into the position                                    | `maxPositionNotional`              |
+| `gross-exposure`       | sum of worst over all symbols                                                                                 | `maxGrossExposure`                 |
+| `net-exposure`         | max(\|sum of high\|, \|sum of low\|)                                                                          | `maxNetExposure`                   |
+| `leverage`             | gross exposure / equity after costs                                                                           | `maxLeverage`                      |
+| `concentration`        | worst of the symbol / max(`concentrationFloor`, that + the least the other symbols can come to)               | `maxConcentration`                 |
+| `daily-loss`           | equity at 00:00 UTC - equity after costs; fails when reached                                                  | `maxDailyLoss`                     |
+| `drawdown`             | (peak - equity after costs) / peak; fails when reached                                                        | `maxDrawdown`                      |
+| `portfolio-var`        | one-day 99% loss of the worst portfolio / equity after costs                                                  | `maxVar`                           |
+| `liquidation-distance` | smallest move, as a fraction of the mark, that takes the equity to the maintenance margin                     | `minLiquidationDistance`, at least |
+| `open-orders`          | open orders, with this one                                                                                    | `maxOpenOrders`                    |
+| `reconciliation`       | the two books agree                                                                                           |                                    |
 
 A concentration limit without a floor refuses the first position of every
 account, because one position is all of the exposure. `concentrationFloor` is
