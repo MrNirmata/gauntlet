@@ -320,3 +320,31 @@ test("doctor shows what a server wrote before it ended, and a client does not se
   expect(stdout).not.toContain("notes.db");
   expect(stderr).toContain("no such file: notes.db");
 });
+
+test("what a dying server wrote is shown without its secrets", async () => {
+  const dir = tempDir();
+  const key = Array.from({ length: 40 }, (_, i) => `keybody${i}`.repeat(6));
+  const jwt = `eyJ${"a".repeat(60)}.eyJ${"b".repeat(60)}.${"c".repeat(60)}`;
+  const lines = [
+    // The first ones are out of the window by the end, the rest of the key not.
+    "-----BEGIN RSA PRIVATE KEY-----",
+    ...key,
+    "-----END RSA PRIVATE KEY-----",
+    `${"x".repeat(470)} postgres://app:${"hunter2".repeat(8)}@db/main`,
+    `${"y".repeat(420)} ${jwt}`,
+    "cannot connect",
+    "-----BEGIN PRIVATE KEY-----",
+    "keybody of one that was cut off",
+  ];
+  const script = `console.error(${JSON.stringify(lines.join("\n"))}); process.exit(3)`;
+  for (const level of ["warn", "info"]) {
+    const { stderr } = await run(
+      dir,
+      ...["doctor", "--state-dir", path.join(dir, "state")],
+      ...["--log-level", level, "--", process.execPath, "-e", script],
+    );
+    expect(stderr).toContain("cannot connect");
+    expect(stderr).toContain("[redacted]");
+    expect(stderr).not.toMatch(/keybody|hunter2|eyJ|bbbb/);
+  }
+});

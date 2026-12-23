@@ -3,6 +3,7 @@ import { deferred } from "../base/async.ts";
 import type { Clock } from "../base/clock.ts";
 import { GauntletError, messageOf } from "../base/errors.ts";
 import type { Logger } from "../base/log.ts";
+import { scrubSecrets } from "../base/secrets.ts";
 import { track } from "../cleanup.ts";
 import { killDescendants, snapshotDescendants } from "../descendants.ts";
 import { type Line, LineWriter, readLines } from "./lines.ts";
@@ -116,9 +117,12 @@ export async function startProcess(
   const read = readLines(child.stdout, options.maxMessageBytes, options.onLine);
   const last: string[] = [];
   const log = stderrLogger(clock, logger);
+  const clean = stderrCleaner();
   const readErrors = readLines(child.stderr, MAX_STDERR_LINE, (line) => {
-    log(line);
-    last.push(textOf(line).slice(0, MAX_LAST_LINE));
+    const text = clean(line);
+    if (text === undefined) return;
+    log(text);
+    last.push(text.slice(0, MAX_LAST_LINE));
     if (last.length > LAST_LINES) last.shift();
   });
   let stopping: Promise<void> | undefined;
@@ -185,10 +189,10 @@ const MAX_LAST_LINE = 500;
 const STDERR_WINDOW_MS = 10_000;
 
 // A server that writes to stderr without end must not fill the client's log.
-function stderrLogger(clock: Clock, logger: Logger): (line: Line) => void {
+function stderrLogger(clock: Clock, logger: Logger): (text: string) => void {
   let from = clock.monotonic();
   let count = 0;
-  return (line) => {
+  return (text) => {
     const now = clock.monotonic();
     if (now - from > STDERR_WINDOW_MS) {
       if (count > STDERR_LINES) {
@@ -201,13 +205,38 @@ function stderrLogger(clock: Clock, logger: Logger): (line: Line) => void {
     }
     count += 1;
     if (count > STDERR_LINES) return;
-    logger.info("server stderr", { text: textOf(line) });
+    logger.info("server stderr", { text });
   };
 }
 
-function textOf(line: Line): string {
-  return line.ok ? line.text : `[a line that is ${line.problem}]`;
+// Takes the secrets out of a line while it is whole. Half of one is not seen
+// for what it is any more. A private key is many lines, and only the first
+// says so, so the rest of it is left out up to its end, which may never come.
+function stderrCleaner(): (line: Line) => string | undefined {
+  let inKey = false;
+  return (line) => {
+    if (!line.ok) {
+      return inKey ? undefined : `[a line that is ${line.problem}]`;
+    }
+    let { text } = line;
+    if (inKey) {
+      const end = KEY_END.exec(text);
+      if (!end) return undefined;
+      text = text.slice(end.index + end[0].length);
+      inKey = false;
+      if (text.trim() === "") return undefined;
+    }
+    const begin = text.lastIndexOf("-----BEGIN ");
+    inKey =
+      begin !== -1 &&
+      KEY_BEGIN.test(text.slice(begin)) &&
+      !KEY_END.test(text.slice(begin));
+    return scrubSecrets(text);
+  };
 }
+
+const KEY_BEGIN = /^-----BEGIN [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)?-----/;
+const KEY_END = /-----END [A-Z0-9 ]{0,32}PRIVATE KEY(?: BLOCK)?-----/;
 
 function killAll(child: ChildProcess): void {
   const descendants = snapshotDescendants(child.pid ?? 0);
