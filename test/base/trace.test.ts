@@ -166,6 +166,30 @@ describe("Tracer", () => {
     expect(data.droppedEvents).toBe(500 - 128);
   });
 
+  it("lets no secret onto a span, by its name or its shape", async () => {
+    const exporter = new MemoryExporter();
+    const tracer = new Tracer({ clock: new VirtualClock(), exporter });
+    const key = "sk-ant-abcdefghijklmnop";
+    await expect(
+      tracer.run(
+        `call ${key}`,
+        { attributes: { apiKey: "plainword", inputTokens: 12 } },
+        (span) => {
+          span.event("sent", {
+            password: "hunter2",
+            urls: ["https://me:hunter2@example.com/x"],
+            // The cut falls inside the key.
+            long: `${"x ".repeat(2044)}${key}`,
+          });
+          throw new Error(`401 for Bearer abcdefgh12345678`);
+        },
+      ),
+    ).rejects.toThrowError(/401/);
+    const text = JSON.stringify(exporter.spans);
+    expect(text).not.toMatch(/sk-ant|plainword|hunter2|abcdefgh/);
+    expect(exporter.spans[0]?.attributes.inputTokens).toBe(12);
+  });
+
   it("measures by the clock that does not go back", () => {
     const exporter = new MemoryExporter();
     let wall = 5000;
