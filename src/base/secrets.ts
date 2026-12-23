@@ -132,6 +132,9 @@ function endOfValue(text: string, start: number, quote: string): number {
       const wide = quote.length > 1 && text[at + 1] === "\\";
       at += wide ? (text[at + 2] === "\\" ? 4 : 2) : 2;
       continue;
+    } else if (quote.length > 1 && text[at] === '"') {
+      // The string around the inner JSON ends here, so that was cut short.
+      return at;
     } else {
       if (!inside && text[at] === "[") depth += 1;
       if (!inside && text[at] === "]") depth -= 1;

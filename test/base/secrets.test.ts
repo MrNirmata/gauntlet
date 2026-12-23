@@ -28,6 +28,14 @@ describe("scrubbing", () => {
     ],
     // Cut short, the way a model that ran out of tokens leaves it.
     ['{"api_key":"hunt', '{"api_key":"[redacted]"'],
+    [
+      '[{"args":"{\\"token\\":\\"hunt"},{"args":"{\\"token\\":\\"hunter2\\"}"}]',
+      '[{"args":"{\\"token\\":\\"[redacted]\\""},{"args":"{\\"token\\":\\"[redacted]\\"}"}]',
+    ],
+    [
+      '[{"args":"{\\"tokens\\":[\\"hunt"},{"args":"{\\"token\\":\\"hunter2\\"}"}]',
+      '[{"args":"{\\"tokens\\":\\"[redacted]\\""},{"args":"{\\"token\\":\\"[redacted]\\"}"}]',
+    ],
     ['{"tokens":["a]b",["hunt', '{"tokens":"[redacted]"'],
     [
       '{"users":[{"name":"me","password":"hunter2"}],"n":[1,2]}',
