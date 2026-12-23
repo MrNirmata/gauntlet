@@ -27,23 +27,23 @@ After every event, all balances, isolated margins, unrealized results, and fees 
 
 All pages were read on 23 December 2026, under `https://hyperliquid.gitbook.io/hyperliquid-docs/`. They carry no date of their own.
 
-| Rule | Page |
-| --- | --- |
-| At most five significant figures and 6 less the size decimals, integers always allowed | `for-developers/api/tick-and-lot-size` |
-| Price-time priority, margin checked at placement and again for the resting side at each match | `hypercore/order-book` |
-| The resting order is cancelled when an account meets itself, without a fee | `trading/self-trade-prevention` |
-| Triggers on the mark price | `trading/take-profit-and-stop-loss-orders-tp-sl` |
-| Scheduled cancel at least 5 seconds ahead, 10 a day, reset at 00:00 UTC | `for-developers/api/exchange-endpoint` |
-| Initial margin of notional over leverage, transfers leave the larger of that and a tenth of the notional | `trading/margining` |
-| Tiers, maintenance at half the initial margin of the tier, and the deduction | `trading/margin-tiers` |
-| Funding of `P + clamp(0.01% - P, -0.05%, 0.05%)` for eight hours, an eighth of it paid each hour, on the oracle price, premium sampled every 5 seconds, capped at 0.5% an hour | `trading/funding` |
-| Impact notional of 20000 for BTC and ETH, 6000 for the rest | `trading/contract-specifications` |
-| Mark price as a median of three inputs | `trading/robust-price-indices` |
-| Fee tiers over 14 days, set at the end of the UTC day, rebates by share of maker volume | `trading/fees` |
-| Liquidation through the book, a fifth first above 100000, 30 seconds of cooldown, backstop below two thirds of maintenance, no extra fee | `trading/liquidations` |
-| Auto-deleveraging at the previous mark price, ranked by profit and leverage | `trading/auto-deleveraging` |
-| 1200 requests a minute, 10000 requests and one more per unit traded for an address, 1000 to 5000 open orders | `for-developers/api/rate-limits-and-user-limits` |
-| Minimum order of 10, no order too far from the oracle | `for-developers/api/error-responses` |
+| Rule                                                                                                                                                                           | Page                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| At most five significant figures and 6 less the size decimals, integers always allowed                                                                                         | `for-developers/api/tick-and-lot-size`           |
+| Price-time priority, margin checked at placement and again for the resting side at each match                                                                                  | `hypercore/order-book`                           |
+| The resting order is cancelled when an account meets itself, without a fee                                                                                                     | `trading/self-trade-prevention`                  |
+| Triggers on the mark price                                                                                                                                                     | `trading/take-profit-and-stop-loss-orders-tp-sl` |
+| Scheduled cancel at least 5 seconds ahead, 10 a day, reset at 00:00 UTC                                                                                                        | `for-developers/api/exchange-endpoint`           |
+| Initial margin of notional over leverage, transfers leave the larger of that and a tenth of the notional                                                                       | `trading/margining`                              |
+| Tiers, maintenance at half the initial margin of the tier, and the deduction                                                                                                   | `trading/margin-tiers`                           |
+| Funding of `P + clamp(0.01% - P, -0.05%, 0.05%)` for eight hours, an eighth of it paid each hour, on the oracle price, premium sampled every 5 seconds, capped at 0.5% an hour | `trading/funding`                                |
+| Impact notional of 20000 for BTC and ETH, 6000 for the rest                                                                                                                    | `trading/contract-specifications`                |
+| Mark price as a median of three inputs                                                                                                                                         | `trading/robust-price-indices`                   |
+| Fee tiers over 14 days, set at the end of the UTC day, rebates by share of maker volume                                                                                        | `trading/fees`                                   |
+| Liquidation through the book, a fifth first above 100000, 30 seconds of cooldown, backstop below two thirds of maintenance, no extra fee                                       | `trading/liquidations`                           |
+| Auto-deleveraging at the previous mark price, ranked by profit and leverage                                                                                                    | `trading/auto-deleveraging`                      |
+| 1200 requests a minute, 10000 requests and one more per unit traded for an address, 1000 to 5000 open orders                                                                   | `for-developers/api/rate-limits-and-user-limits` |
+| Minimum order of 10, no order too far from the oracle                                                                                                                          | `for-developers/api/error-responses`             |
 
 The size decimals of `BTC`, `ETH`, and `SOL` in `rules.ts` are not on these pages. The exchange lists them in its API. The distance of 95% from the oracle is not on them either. It is the default here, and `priceBand` changes it.
 
@@ -81,15 +81,15 @@ No single trade can take an account below zero. A trade that adds to a position 
 
 A request takes a drawn time to the exchange and another one back. The delay is a floor and a lognormal tail. The fault generator draws from its own stream, so adding a fault does not change the delays.
 
-| Fault | Carried out | The caller sees |
-| --- | --- | --- |
-| `lose-request` | no | `timeout` |
-| `lose-response` | yes | `timeout` |
-| `refuse` | no | `unavailable` |
-| Answer slower than the timeout | yes, when it arrives | `timeout` |
-| `outage` window for some operations | no | `unavailable` for those, answers for the rest |
-| `stale-data` window | | the last book and mark, with their old time |
-| `halt` on the exchange | rejected | an order rejected as `halted` |
+| Fault                               | Carried out          | The caller sees                               |
+| ----------------------------------- | -------------------- | --------------------------------------------- |
+| `lose-request`                      | no                   | `timeout`                                     |
+| `lose-response`                     | yes                  | `timeout`                                     |
+| `refuse`                            | no                   | `unavailable`                                 |
+| Answer slower than the timeout      | yes, when it arrives | `timeout`                                     |
+| `outage` window for some operations | no                   | `unavailable` for those, answers for the rest |
+| `stale-data` window                 |                      | the last book and mark, with their old time   |
+| `halt` on the exchange              | rejected             | an order rejected as `halted`                 |
 
 After a timeout nobody can tell the first two apart from the error. `order(clientId)` can, and so can sending the order again: the same client id with the same request is the same order. The same id with a different request is refused as a `conflict`. An account's last 50000 finished orders are remembered. Older ids are free again.
 
@@ -132,11 +132,11 @@ gauntlet venue bench
 
 `bench` on an Apple M5 with Node 25.9.0, 300000 orders and about as many cancels, about one in eight crossing. Lowest and highest of ten runs, on a machine that was also doing other work:
 
-| Layer | Operations per second |
-| --- | --- |
-| Matching alone | 9 to 21 million |
-| Exchange with margin, fees, and clearing for 20 accounts in one market | 439000 to 853000 |
-| The same with every event written as canonical JSON and hashed | 144000 to 184000 |
+| Layer                                                                  | Operations per second |
+| ---------------------------------------------------------------------- | --------------------- |
+| Matching alone                                                         | 9 to 21 million       |
+| Exchange with margin, fees, and clearing for 20 accounts in one market | 439000 to 853000      |
+| The same with every event written as canonical JSON and hashed         | 144000 to 184000      |
 
 The first line is measured over some 30 milliseconds and is the least certain. Margin is counted over all markets at every check, so more markets make the exchange slower.
 

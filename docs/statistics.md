@@ -6,33 +6,33 @@ Every function that compares two groups takes the baseline first and the candida
 
 ## Comparing agents
 
-| Question | Function | Notes |
-| --- | --- | --- |
-| What is the pass rate? | `wilson` | On average it covers at its level. |
-| Does the pass rate clear a gate, at worst? | `clopperPearson` | Never covers less than its level. Wider. |
-| Rate of B minus rate of A, independent trials | `newcombe`, `twoProportionTest` | With under 5 expected passes or failures in a group use `fisherExact`. |
-| The same task and seed under both agents | `mcnemarExact` | Only the pairs that disagree count. |
-| Many trials on each of many tasks | `pairedClusterBootstrap` | The default for a suite. |
-| The same, as a p-value | `pairedPermutationTest` on the per-task rates | Exact up to 13 tasks with the default 9999 resamples. |
-| Scores, tokens, or time | `welchT`, `pairedT`, `mannWhitney`, `wilcoxonSignedRank` | The rank tests do not care about outliers. |
-| Several metrics or several agents at once | `holm`, `benjaminiHochberg` | See below. |
-| Can the run stop now? | `BettingSequence`, `Sprt` | See below. |
-| How many trials are needed? | `proportionSampleSize`, `proportionDetectable`, `designEffect` | |
-| Which tasks are weak? | `shrinkRates` | Not the raw rates. |
-| Do two graders agree? | `cohenKappa`, `krippendorffAlpha` | |
-| Does a confidence mean what it says? | `brierScore`, `expectedCalibrationError`, `rocAuc` | |
+| Question                                      | Function                                                       | Notes                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| What is the pass rate?                        | `wilson`                                                       | On average it covers at its level.                                     |
+| Does the pass rate clear a gate, at worst?    | `clopperPearson`                                               | Never covers less than its level. Wider.                               |
+| Rate of B minus rate of A, independent trials | `newcombe`, `twoProportionTest`                                | With under 5 expected passes or failures in a group use `fisherExact`. |
+| The same task and seed under both agents      | `mcnemarExact`                                                 | Only the pairs that disagree count.                                    |
+| Many trials on each of many tasks             | `pairedClusterBootstrap`                                       | The default for a suite.                                               |
+| The same, as a p-value                        | `pairedPermutationTest` on the per-task rates                  | Exact up to 13 tasks with the default 9999 resamples.                  |
+| Scores, tokens, or time                       | `welchT`, `pairedT`, `mannWhitney`, `wilcoxonSignedRank`       | The rank tests do not care about outliers.                             |
+| Several metrics or several agents at once     | `holm`, `benjaminiHochberg`                                    | See below.                                                             |
+| Can the run stop now?                         | `BettingSequence`, `Sprt`                                      | See below.                                                             |
+| How many trials are needed?                   | `proportionSampleSize`, `proportionDetectable`, `designEffect` |                                                                        |
+| Which tasks are weak?                         | `shrinkRates`                                                  | Not the raw rates.                                                     |
+| Do two graders agree?                         | `cohenKappa`, `krippendorffAlpha`                              |                                                                        |
+| Does a confidence mean what it says?          | `brierScore`, `expectedCalibrationError`, `rocAuc`             |                                                                        |
 
 ### Trials are nested in tasks
 
 Eight trials on each of 30 tasks are not 240 independent trials. In a simulation where half of the tasks pass 90% of the time and the others 30%, a 95% Wilson interval over the pooled trials held the true rate in 68% of 4000 runs. The cluster bootstrap, over 2000 runs each:
 
 | Tasks | Trials each | Draw tasks and trials | Draw tasks only |
-| --- | --- | --- | --- |
-| 8 | 8 | 93.0% | 90.9% |
-| 15 | 8 | 94.6% | 92.7% |
-| 30 | 8 | 94.8% | 93.9% |
-| 30 | 2 | 97.7% | 95.2% |
-| 60 | 8 | 94.8% | 95.8% |
+| ----- | ----------- | --------------------- | --------------- |
+| 8     | 8           | 93.0%                 | 90.9%           |
+| 15    | 8           | 94.6%                 | 92.7%           |
+| 30    | 8           | 94.8%                 | 93.9%           |
+| 30    | 2           | 97.7%                 | 95.2%           |
+| 60    | 8           | 94.8%                 | 95.8%           |
 
 Drawing trials as well counts the noise inside a task a second time, so it is too wide when there are two trials per task. It is the default because its error is on the safe side. `trials: "keep"` is the other one. What is estimated is the mean over tasks, with each task counted once. More trials per task do not make up for few tasks: `designEffect` gives the exchange rate.
 
@@ -43,20 +43,20 @@ A confidence interval is good for one look. A 95% Wilson interval on a fair coin
 `BettingSequence` and `BernsteinSequence` hold at every look at once. The share of 1000 runs in which the 95% sequence missed the true rate at any of 1000 looks:
 
 | True rate | Betting | Bernstein |
-| --- | --- | --- |
-| 0.05 | 1.0% | 1.1% |
-| 0.5 | 4.1% | 1.2% |
-| 0.93 | 1.2% | 1.2% |
+| --------- | ------- | --------- |
+| 0.05      | 1.0%    | 1.1%      |
+| 0.5       | 4.1%    | 1.2%      |
+| 0.93      | 1.2%    | 1.2%      |
 
 The price is width. The mean width over 60 runs at a true rate of 0.9:
 
 | Trials | Betting | Bernstein | Wilson, one look |
-| --- | --- | --- | --- |
-| 30 | 0.309 | 0.383 | 0.214 |
-| 100 | 0.163 | 0.196 | 0.115 |
-| 300 | 0.104 | 0.117 | 0.067 |
-| 1000 | 0.065 | 0.066 | 0.037 |
-| 3000 | 0.045 | 0.043 | 0.022 |
+| ------ | ------- | --------- | ---------------- |
+| 30     | 0.309   | 0.383     | 0.214            |
+| 100    | 0.163   | 0.196     | 0.115            |
+| 300    | 0.104   | 0.117     | 0.067            |
+| 1000   | 0.065   | 0.066     | 0.037            |
+| 3000   | 0.045   | 0.043     | 0.022            |
 
 To compare two agents, run both on the same task and seed, push the difference, and set the bounds to -1 and 1. The run is over when the interval leaves 0. Each value needs the same mean given the ones before it, so the order of the tasks has to be random. A suite run in order breaks this. When the values cannot share one mean the sequence sets `contradicted`.
 
@@ -70,27 +70,27 @@ To compare two agents, run both on the same task and seed, push the difference, 
 
 A bootstrap cannot show a tail the sample did not. The 95% intervals for the mean of exponential values held it this often, over 1500 runs:
 
-| Values | Percentile | BCa |
-| --- | --- | --- |
-| 10 | 85.5% | 87.5% |
-| 20 | 91.4% | 90.2% |
-| 50 | 92.7% | 93.5% |
-| 100 | 93.4% | 94.5% |
+| Values | Percentile | BCa   |
+| ------ | ---------- | ----- |
+| 10     | 85.5%      | 87.5% |
+| 20     | 91.4%      | 90.2% |
+| 50     | 92.7%      | 93.5% |
+| 100    | 93.4%      | 94.5% |
 
 `expectedCalibrationError` is above 0 for a perfect forecaster: 0.176 on average with 30 forecasts in 10 bins, 0.100 with 100, and 0.031 with 1000. Compare it only at the same count and bins.
 
 ## Judging a strategy
 
-| Question | Function |
-| --- | --- |
-| How large is the Sharpe ratio, and how sure is it? | `sharpeRatio`, `annualizedSharpe` |
-| Is it above a benchmark, with these tails? | `probabilisticSharpe`, `minimumTrackRecord` |
-| Is it more than the best of everything tried? | `deflatedSharpe`, `hansenSpa` |
-| Does choosing by backtest work at all here? | `backtestOverfitting` |
-| Is a mean return different from 0? | `neweyWestMean`, `stationaryBootstrap` |
-| Does the series revert, or trend? | `augmentedDickeyFuller` with `kpss`, `varianceRatio` |
-| Is one forecast better than another? | `dieboldMariano` |
-| Is a coefficient real? | `ols` with `hc3`, or `{ hacLag }` for a time series |
+| Question                                           | Function                                             |
+| -------------------------------------------------- | ---------------------------------------------------- |
+| How large is the Sharpe ratio, and how sure is it? | `sharpeRatio`, `annualizedSharpe`                    |
+| Is it above a benchmark, with these tails?         | `probabilisticSharpe`, `minimumTrackRecord`          |
+| Is it more than the best of everything tried?      | `deflatedSharpe`, `hansenSpa`                        |
+| Does choosing by backtest work at all here?        | `backtestOverfitting`                                |
+| Is a mean return different from 0?                 | `neweyWestMean`, `stationaryBootstrap`               |
+| Does the series revert, or trend?                  | `augmentedDickeyFuller` with `kpss`, `varianceRatio` |
+| Is one forecast better than another?               | `dieboldMariano`                                     |
+| Is a coefficient real?                             | `ols` with `hc3`, or `{ hacLag }` for a time series  |
 
 Sharpe ratios are per period everywhere except in `annualizedSharpe`. A yearly ratio passed to `probabilisticSharpe` along with a count of days gives a number near 1 that means nothing.
 
@@ -128,17 +128,17 @@ A spread that is only rounding counts as none. If every task gains 0.1, the diff
 
 `test/stats/fixtures/generate.py` writes the reference values and names the version of each library.
 
-| What | Checked against |
-| --- | --- |
-| Special functions, tails, quantiles | mpmath, 60 digits |
-| Intervals, t tests, adjusted p-values, regression, power, ADF, KPSS, Ljung-Box | statsmodels, scipy |
-| Block length, variance ratio | arch |
-| Kappa, average precision, Brier score | scikit-learn, statsmodels |
-| Rank, permutation, and two-sample KS tests with ties | a listing of every arrangement |
-| Newey-West | statsmodels |
-| Krippendorff's alpha, deflated Sharpe ratio, minimum track record | the worked examples in the papers |
-| PBO, reality check, SPA, Romano-Wolf, Diebold-Mariano, DeLong, confidence sequences | a second version in Python that follows the published formulas without shortcuts |
-| Confidence sequences, SPRT, cluster and block bootstrap, Sharpe intervals, ADF and variance ratio size, SPA size | simulation with fixed seeds |
+| What                                                                                                             | Checked against                                                                  |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Special functions, tails, quantiles                                                                              | mpmath, 60 digits                                                                |
+| Intervals, t tests, adjusted p-values, regression, power, ADF, KPSS, Ljung-Box                                   | statsmodels, scipy                                                               |
+| Block length, variance ratio                                                                                     | arch                                                                             |
+| Kappa, average precision, Brier score                                                                            | scikit-learn, statsmodels                                                        |
+| Rank, permutation, and two-sample KS tests with ties                                                             | a listing of every arrangement                                                   |
+| Newey-West                                                                                                       | statsmodels                                                                      |
+| Krippendorff's alpha, deflated Sharpe ratio, minimum track record                                                | the worked examples in the papers                                                |
+| PBO, reality check, SPA, Romano-Wolf, Diebold-Mariano, DeLong, confidence sequences                              | a second version in Python that follows the published formulas without shortcuts |
+| Confidence sequences, SPRT, cluster and block bootstrap, Sharpe intervals, ADF and variance ratio size, SPA size | simulation with fixed seeds                                                      |
 
 In four places the reference was the one that was off. The F quantile in scipy 1.18.1 is off by 6e-6 at an upper tail of 1e-12. Its `wilcoxon` takes tied differences as distinct with `method="exact"`, and with `method="asymptotic"` it ranks the rounding noise of differences that tie on paper. Its Kolmogorov distribution is an approximation above n = 140, good to 7 digits. The fixtures use 60-digit roots, a full listing, rounded differences, and the exact routine in those places.
 

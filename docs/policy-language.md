@@ -57,10 +57,10 @@ These are undecided:
 
 `and`, `or`, and `not` pass it on, unless the other side settles the matter:
 
-| a | b | a and b | a or b |
-| --- | --- | --- | --- |
-| true | undecided | undecided | true |
-| false | undecided | false | undecided |
+| a         | b         | a and b   | a or b    |
+| --------- | --------- | --------- | --------- |
+| true      | undecided | undecided | true      |
+| false     | undecided | false     | undecided |
 | undecided | undecided | undecided | undecided |
 
 `not` of undecided is undecided. The order of the two sides does not matter. `any` and `in` work like a chain of `or`, `all` like a chain of `and`, and two lists are equal when `and` over their items says so.
@@ -80,16 +80,16 @@ rule no-env-files {
 
 ## Values
 
-| Type | Written | Notes |
-| --- | --- | --- |
-| string | `"a\n"`, `'^\d+$'` | Between double quotes the escapes are `\\ \" \n \r \t \u{...}`. Between single quotes a backslash is itself. A string ends on its line. |
-| number | `10`, `2.5` | |
-| boolean | `true`, `false` | |
-| null | `null` | |
-| list | `["a", "b"]` | Items of one type. |
-| duration | `500ms`, `30s`, `5m`, `1h`, `7d` | |
-| size | `10B`, `64KB`, `1MB`, `1GB`, `1KiB`, `1MiB`, `1GiB` | `KB` is 1000 bytes, `KiB` is 1024. |
-| time of day | `09:30` | UTC, 00:00 to 23:59. |
+| Type        | Written                                             | Notes                                                                                                                                   |
+| ----------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| string      | `"a\n"`, `'^\d+$'`                                  | Between double quotes the escapes are `\\ \" \n \r \t \u{...}`. Between single quotes a backslash is itself. A string ends on its line. |
+| number      | `10`, `2.5`                                         |                                                                                                                                         |
+| boolean     | `true`, `false`                                     |                                                                                                                                         |
+| null        | `null`                                              |                                                                                                                                         |
+| list        | `["a", "b"]`                                        | Items of one type.                                                                                                                      |
+| duration    | `500ms`, `30s`, `5m`, `1h`, `7d`                    |                                                                                                                                         |
+| size        | `10B`, `64KB`, `1MB`, `1GB`, `1KiB`, `1MiB`, `1GiB` | `KB` is 1000 bytes, `KiB` is 1024.                                                                                                      |
+| time of day | `09:30`                                             | UTC, 00:00 to 23:59.                                                                                                                    |
 
 The checker knows the type of everything but the arguments of the call. It refuses `time > 5`, and `effect == "raed"`. JSON has no units, so an argument is a plain number until it is given one: `args.timeout * 1s < 30s`.
 
@@ -97,18 +97,18 @@ A character that does not show, such as a zero-width space, is an error in a str
 
 ## Variables
 
-| Name | Type | What it is |
-| --- | --- | --- |
-| `server` | string | The server the tool is on. |
-| `tool` | string | The tool. |
-| `effect` | string | What the tool does at worst: `read`, `write`, `destructive`, `spend`, or `unknown`. |
-| `principal` | string | Who the call is made for. |
-| `session` | string | The run or connection it is made in. |
-| `tainted` | boolean | The session has read something a third party could have written. |
-| `args` | map | The arguments, as the model wrote them. |
-| `labels` | map | Facts the caller adds, all strings. |
-| `time` | time of day | In UTC, in whole minutes. `time <= 17:00` holds until 17:00:59. |
-| `weekday` | string | `sun`, `mon`, `tue`, `wed`, `thu`, `fri`, or `sat`, in UTC. |
+| Name        | Type        | What it is                                                                          |
+| ----------- | ----------- | ----------------------------------------------------------------------------------- |
+| `server`    | string      | The server the tool is on.                                                          |
+| `tool`      | string      | The tool.                                                                           |
+| `effect`    | string      | What the tool does at worst: `read`, `write`, `destructive`, `spend`, or `unknown`. |
+| `principal` | string      | Who the call is made for.                                                           |
+| `session`   | string      | The run or connection it is made in.                                                |
+| `tainted`   | boolean     | The session has read something a third party could have written.                    |
+| `args`      | map         | The arguments, as the model wrote them.                                             |
+| `labels`    | map         | Facts the caller adds, all strings.                                                 |
+| `time`      | time of day | In UTC, in whole minutes. `time <= 17:00` holds until 17:00:59.                     |
+| `weekday`   | string      | `sun`, `mon`, `tue`, `wed`, `thu`, `fri`, or `sat`, in UTC.                         |
 
 Fields are `args.path`, `args["odd name"]`, and `args.items[0]`.
 
@@ -118,21 +118,21 @@ Fields are `args.path`, `args["odd name"]`, and `args.items[0]`.
 
 From the loosest to the tightest:
 
-| Operator | Meaning |
-| --- | --- |
-| `or` | |
-| `and` | |
-| `not` | |
-| `==` `!=` | Same type and same value. Maps do not compare. |
-| `<` `<=` `>` `>=` | Two numbers, durations, sizes, or times. Strings have no order. |
-| `in` | The left side equals an item of the list. |
-| `within` | The path is a root or below it. The right side is a root or a list of roots. |
-| `matches` | The whole string matches a glob, or one of a list of globs. |
-| `~` | A regular expression, or one of a list, matches somewhere in the string. |
-| `+` `-` | Numbers, or two of the same unit. |
-| `*` `/` | Numbers, or a unit and a number. A unit divided by its own kind is a number. |
-| `-x` | |
-| `??` | The right side when the field on the left is missing. |
+| Operator          | Meaning                                                                      |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `or`              |                                                                              |
+| `and`             |                                                                              |
+| `not`             |                                                                              |
+| `==` `!=`         | Same type and same value. Maps do not compare.                               |
+| `<` `<=` `>` `>=` | Two numbers, durations, sizes, or times. Strings have no order.              |
+| `in`              | The left side equals an item of the list.                                    |
+| `within`          | The path is a root or below it. The right side is a root or a list of roots. |
+| `matches`         | The whole string matches a glob, or one of a list of globs.                  |
+| `~`               | A regular expression, or one of a list, matches somewhere in the string.     |
+| `+` `-`           | Numbers, or two of the same unit.                                            |
+| `*` `/`           | Numbers, or a unit and a number. A unit divided by its own kind is a number. |
+| `-x`              |                                                                              |
+| `??`              | The right side when the field on the left is missing.                        |
 
 A comparison has two sides: `1 < x < 5` is an error. `within`, `matches`, and `~` take `ignoring case` after the right side. For `==` and `in`, compare `lower(x)`.
 
@@ -158,15 +158,15 @@ The check reads text and does not touch the file system. A symlink inside a root
 
 ### matches
 
-| Glob | Matches |
-| --- | --- |
-| `*` | Any run of characters without a slash. |
-| `**` | Any run of characters. |
-| `**/` | At the start or after a slash: any number of directories, or none. |
-| `?` | One character that is not a slash. |
-| `[a-z]`, `[!a-z]` | One character in the class, or not in it. Never a slash. |
-| `{a,b}` | Either. |
-| `\*` | The next character as it is. |
+| Glob              | Matches                                                            |
+| ----------------- | ------------------------------------------------------------------ |
+| `*`               | Any run of characters without a slash.                             |
+| `**`              | Any run of characters.                                             |
+| `**/`             | At the start or after a slash: any number of directories, or none. |
+| `?`               | One character that is not a slash.                                 |
+| `[a-z]`, `[!a-z]` | One character in the class, or not in it. Never a slash.           |
+| `{a,b}`           | Either.                                                            |
+| `\*`              | The next character as it is.                                       |
 
 A glob sees the text as it stands. `/srv/work/**` matches `/srv/work/../../etc/passwd`. Use `within` for a directory, or match `clean_path(args.path)`.
 
@@ -178,22 +178,22 @@ Both notations run on one matcher that follows every possible match at once. The
 
 ## Functions
 
-| Function | Result |
-| --- | --- |
-| `has(args.x)` | Whether the field is there. |
-| `size(x)` | Bytes: of a string in UTF-8, of anything else as JSON. |
-| `count(x)` | How many items a list or map has. |
-| `keys(x)` | The field names of a map. |
-| `type(x)` | `string`, `number`, `bool`, `null`, `list`, or `map`. |
-| `lower(s)` | The string with case folded. |
-| `starts_with(a, b)` | Two strings, or two lists of strings. |
-| `clean_path(s)` | The path without `.`, `..`, and repeated slashes. Undecided for what `within` refuses. |
-| `scheme(url)` | The scheme in lower case. |
-| `host(url)` | The host. See below. |
-| `port(url)` | The port, or the usual one for http, https, ws, wss, and ftp. |
-| `is_private_host(h)` | Whether the host is not on the public internet. |
-| `command_words(s)` | The words of a shell command. See below. |
-| `plain_command(s)` | Whether `command_words` can read the command. |
+| Function             | Result                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------- |
+| `has(args.x)`        | Whether the field is there.                                                            |
+| `size(x)`            | Bytes: of a string in UTF-8, of anything else as JSON.                                 |
+| `count(x)`           | How many items a list or map has.                                                      |
+| `keys(x)`            | The field names of a map.                                                              |
+| `type(x)`            | `string`, `number`, `bool`, `null`, `list`, or `map`.                                  |
+| `lower(s)`           | The string with case folded.                                                           |
+| `starts_with(a, b)`  | Two strings, or two lists of strings.                                                  |
+| `clean_path(s)`      | The path without `.`, `..`, and repeated slashes. Undecided for what `within` refuses. |
+| `scheme(url)`        | The scheme in lower case.                                                              |
+| `host(url)`          | The host. See below.                                                                   |
+| `port(url)`          | The port, or the usual one for http, https, ws, wss, and ftp.                          |
+| `is_private_host(h)` | Whether the host is not on the public internet.                                        |
+| `command_words(s)`   | The words of a shell command. See below.                                               |
+| `plain_command(s)`   | Whether `command_words` can read the command.                                          |
 
 ### host
 
@@ -228,14 +228,14 @@ This allows `git status` and not `git status; rm -rf /`. It says which program s
 
 What a call must also satisfy goes after the effect of an ask or allow rule. The gateway carries it out.
 
-| Line | Meaning |
-| --- | --- |
-| `limit 20 per 1m by session` | At most 20 calls in the window. Counted by `session`, `principal`, `tool`, or `global`. |
-| `budget "usd" args.amount max 500` | Charges the amount to the budget, which holds 500. |
-| `redact 'sk-[a-z0-9]+', '...'` | Hides what the regular expressions match in the result. |
-| `max-result 64KB` | The most the result may hold. |
-| `timeout 30s` | The most time the call may take. |
-| `log info`, `log warn` | Writes the call to the log. The one line a deny rule may have. |
+| Line                               | Meaning                                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `limit 20 per 1m by session`       | At most 20 calls in the window. Counted by `session`, `principal`, `tool`, or `global`. |
+| `budget "usd" args.amount max 500` | Charges the amount to the budget, which holds 500.                                      |
+| `redact 'sk-[a-z0-9]+', '...'`     | Hides what the regular expressions match in the result.                                 |
+| `max-result 64KB`                  | The most the result may hold.                                                           |
+| `timeout 30s`                      | The most time the call may take.                                                        |
+| `log info`, `log warn`             | Writes the call to the log. The one line a deny rule may have.                          |
 
 The obligations of every allow and ask rule that holds or is undecided apply, also when another rule decided. They merge like this:
 
@@ -306,32 +306,32 @@ The runner reports the rules that no test makes match. When every test passes, i
 
 `gauntlet policy check` reports errors, and then these warnings. It reasons about numbers, lists of values, time, fields that are there or not, and patterns over a known set of strings. When a condition is outside that, or too large to go through, it says nothing.
 
-| Code | Meaning |
-| --- | --- |
-| `allows-everything` | An allow rule with no condition, or with one that is never false. |
-| `always-matches` | The same for a deny or ask rule. |
-| `never-matches` | The condition contradicts itself. |
-| `contradiction` | A part of the condition does. |
-| `shadowed` | Deny rules cover every call the rule matches. |
-| `denies-without-argument` | A deny rule stops every call that lacks an argument, to any tool. |
-| `unlimited` | An allow rule for tools that destroy, spend, or do something unknown has no limit or budget. |
-| `path-by-pattern` | A glob on a path also matches one that leaves the directory. |
-| `url-by-pattern` | A glob on a URL also matches one on another host. |
-| `unanchored` | A regular expression in an allow rule has no anchor. |
-| `unused-let` | Nothing uses the let. |
-| `unknown-tool` | No tool in the inventory has the name. Only with `--tools`. |
+| Code                      | Meaning                                                                                      |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `allows-everything`       | An allow rule with no condition, or with one that is never false.                            |
+| `always-matches`          | The same for a deny or ask rule.                                                             |
+| `never-matches`           | The condition contradicts itself.                                                            |
+| `contradiction`           | A part of the condition does.                                                                |
+| `shadowed`                | Deny rules cover every call the rule matches.                                                |
+| `denies-without-argument` | A deny rule stops every call that lacks an argument, to any tool.                            |
+| `unlimited`               | An allow rule for tools that destroy, spend, or do something unknown has no limit or budget. |
+| `path-by-pattern`         | A glob on a path also matches one that leaves the directory.                                 |
+| `url-by-pattern`          | A glob on a URL also matches one on another host.                                            |
+| `unanchored`              | A regular expression in an allow rule has no anchor.                                         |
+| `unused-let`              | Nothing uses the let.                                                                        |
+| `unknown-tool`            | No tool in the inventory has the name. Only with `--tools`.                                  |
 
 The inventory is JSON: `[{ "name": "read_file", "server": "files", "effect": "read" }]`, or an object with such a list under `tools`.
 
 ## Commands
 
-| Command | Exit 1 when |
-| --- | --- |
-| `gauntlet policy check <file> [--tools <file>] [--strict]` | It does not compile, or with `--strict` there is a warning. |
-| `gauntlet policy test <file> [tests...] [--strict]` | A test fails, there are none, or with `--strict` a rule never matches or a change goes unnoticed. |
-| `gauntlet policy fmt <file...> [--write or --check]` | With `--check`, a file is not formatted. |
-| `gauntlet policy explain <file> --tool <name> ...` | The decision is not allow. |
-| `gauntlet policy diff <before> <after> --calls <file>` | A decision changes. |
+| Command                                                    | Exit 1 when                                                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `gauntlet policy check <file> [--tools <file>] [--strict]` | It does not compile, or with `--strict` there is a warning.                                       |
+| `gauntlet policy test <file> [tests...] [--strict]`        | A test fails, there are none, or with `--strict` a rule never matches or a change goes unnoticed. |
+| `gauntlet policy fmt <file...> [--write or --check]`       | With `--check`, a file is not formatted.                                                          |
+| `gauntlet policy explain <file> --tool <name> ...`         | The decision is not allow.                                                                        |
+| `gauntlet policy diff <before> <after> --calls <file>`     | A decision changes.                                                                               |
 
 Each takes `--json`. Exit 2 means the question could not be asked: a missing file, a wrong flag, or a policy that does not compile for any command but `check`. The calls for `diff` are JSON lines with the fields of `CallContext`.
 

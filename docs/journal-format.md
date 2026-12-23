@@ -6,14 +6,14 @@ An append-only file of records, each of which carries the hash of the one before
 
 A journal is a directory with one writer.
 
-| File | What it is |
-| --- | --- |
-| `segment-0000000000000001.log` | Records. The number is the seq of the first record in the file, so names sort in chain order. |
-| `checkpoints.log` | Signed checkpoints, oldest first. Only there once one was signed. |
-| `anchor` | What stands in for segments that were archived. Only there after an archive. |
-| `index.cache` | Where each record is. A cache. Delete it when you like. |
-| `lock` | Who has the journal open for writing. |
-| `ARCHIVE` | Marks a directory made by `gauntlet journal archive`. A journal in it does not open for writing. |
+| File                           | What it is                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `segment-0000000000000001.log` | Records. The number is the seq of the first record in the file, so names sort in chain order.    |
+| `checkpoints.log`              | Signed checkpoints, oldest first. Only there once one was signed.                                |
+| `anchor`                       | What stands in for segments that were archived. Only there after an archive.                     |
+| `index.cache`                  | Where each record is. A cache. Delete it when you like.                                          |
+| `lock`                         | Who has the journal open for writing.                                                            |
+| `ARCHIVE`                      | Marks a directory made by `gauntlet journal archive`. A journal in it does not open for writing. |
 
 The directory is made with mode 0700 and the files with 0600.
 
@@ -61,11 +61,11 @@ A new segment is written under a temporary name, synced, and renamed. So a segme
 
 All writing is done by one loop. While one group of appends is being synced, the next one gathers and shares the next sync.
 
-| `sync` | An append resolves | A crash of the process loses | A power cut loses |
-| --- | --- | --- | --- |
-| `always` | after its group was synced | nothing that resolved | nothing that resolved |
-| `interval` | after the write | nothing that resolved | up to `syncIntervalMs` of records, plus the time of a sync |
-| `never` | after the write | nothing that resolved | what the kernel had not written, up to all of the last segment |
+| `sync`     | An append resolves         | A crash of the process loses | A power cut loses                                              |
+| ---------- | -------------------------- | ---------------------------- | -------------------------------------------------------------- |
+| `always`   | after its group was synced | nothing that resolved        | nothing that resolved                                          |
+| `interval` | after the write            | nothing that resolved        | up to `syncIntervalMs` of records, plus the time of a sync     |
+| `never`    | after the write            | nothing that resolved        | what the kernel had not written, up to all of the last segment |
 
 A segment is synced before the next one is started, whatever the policy. A checkpoint syncs what it covers. Subscribers are told when the append resolves, so with `interval` and `never` they too can hear of a record that a power cut then takes.
 
@@ -157,14 +157,14 @@ Anchors keep every stream name and every key for good, and so does the memory of
 
 ## Limits
 
-| What | Limit |
-| --- | --- |
-| Data of one record | 16 MiB |
-| One batch | 10,000 records, 64 MiB |
-| Stream name, type, key | 1024 UTF-16 units |
-| Appends that wait for the disk | 100,000, or 128 MiB |
-| Segment | 1 GiB |
-| Bundle | 100,000 records |
+| What                           | Limit                  |
+| ------------------------------ | ---------------------- |
+| Data of one record             | 16 MiB                 |
+| One batch                      | 10,000 records, 64 MiB |
+| Stream name, type, key         | 1024 UTF-16 units      |
+| Appends that wait for the disk | 100,000, or 128 MiB    |
+| Segment                        | 1 GiB                  |
+| Bundle                         | 100,000 records        |
 
 In memory an open journal has two numbers per record, and each stream's list of seqs, names, and keys. It has no bodies.
 
@@ -172,15 +172,15 @@ In memory an open journal has two numbers per record, and each stream's list of 
 
 `node bench/journal.ts 1000000` on an Apple M5 with its internal disk, Node 25.9, records of about 300 bytes of data:
 
-| | |
-| --- | --- |
-| `always`, 1 writer | 271 appends/s |
-| `always`, 64 writers | 16,894 appends/s |
-| `always`, 1024 writers | 141,499 appends/s |
-| `interval`, 64 writers | 251,455 appends/s |
-| `never`, 64 writers | 255,493 appends/s |
-| Open 1,000,000 records with the index | 38 ms |
-| Open them without it | 3.1 s |
-| Verify them | 4.2 s |
+|                                       |                   |
+| ------------------------------------- | ----------------- |
+| `always`, 1 writer                    | 271 appends/s     |
+| `always`, 64 writers                  | 16,894 appends/s  |
+| `always`, 1024 writers                | 141,499 appends/s |
+| `interval`, 64 writers                | 251,455 appends/s |
+| `never`, 64 writers                   | 255,493 appends/s |
+| Open 1,000,000 records with the index | 38 ms             |
+| Open them without it                  | 3.1 s             |
+| Verify them                           | 4.2 s             |
 
 With one writer each append waits for its own sync, so the first line is the speed of the disk.

@@ -474,9 +474,9 @@ test("trailing-comma-json needs the call to be the read", async () => {
 });
 
 test("an interrupt stops the command it started and removes the sandbox", async () => {
-  const before = new Set(
-    readdirSync(os.tmpdir()).filter((name) => name.startsWith("gauntlet-")),
-  );
+  // A temp directory of its own. Other test files make sandboxes in the shared
+  // one while this runs.
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "gauntlet-test-"));
   const child = spawn(
     process.execPath,
     [
@@ -489,7 +489,7 @@ test("an interrupt stops the command it started and removes the sandbox", async 
       "--scenario",
       "truncated-json",
     ],
-    { stdio: "ignore" },
+    { stdio: "ignore", env: { ...process.env, TMPDIR: tmp } },
   );
   const sleeping = (): string[] =>
     spawnSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" })
@@ -503,6 +503,8 @@ test("an interrupt stops the command it started and removes the sandbox", async 
   };
   await until(() => sleeping().length > 0);
   expect(sleeping()).toHaveLength(1);
+  // Or the check at the end would hold for a sandbox that was somewhere else.
+  expect(readdirSync(tmp)).not.toEqual([]);
   const exited = new Promise<number | null>((resolve) => {
     child.on("exit", (code) => resolve(code));
   });
@@ -510,20 +512,9 @@ test("an interrupt stops the command it started and removes the sandbox", async 
   expect(await exited).toBe(130);
   await until(() => sleeping().length === 0);
   expect(sleeping()).toEqual([]);
-  const left = readdirSync(os.tmpdir()).filter(
-    (name) =>
-      name.startsWith("gauntlet-") &&
-      !before.has(name) &&
-      !name.startsWith("gauntlet-test-"),
-  );
-  // Other test files make sandboxes of their own while this one runs, and
-  // delete them. The one this run made is gone once they have settled.
-  await until(() =>
-    left.every((name) => !existsSync(path.join(os.tmpdir(), name))),
-  );
-  expect(
-    left.filter((name) => existsSync(path.join(os.tmpdir(), name))),
-  ).toEqual([]);
+  await until(() => readdirSync(tmp).length === 0);
+  expect(readdirSync(tmp)).toEqual([]);
+  rmSync(tmp, { recursive: true });
 });
 
 test("an adapter whose close never returns does not hold the run", async () => {

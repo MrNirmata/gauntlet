@@ -25,21 +25,21 @@ const model = resilientClient(
 
 A spec is a string or an object with these fields.
 
-| Field | Meaning |
-| --- | --- |
-| `model` | `<provider>/<model>`. The model is everything after the first slash. |
-| `baseUrl` | Where the API is. Required for `openai-compatible`. |
-| `apiKeyEnv` | The name of the variable that holds the key. |
-| `api` | `chat` or `responses`, for the two OpenAI providers. |
-| `apiVersion` | The `anthropic-version` header. |
-| `eagerInputStreaming` | `false` for a proxy that refuses the field. |
-| `allowHttp` | Allows a key over plain HTTP to another machine. |
-| `extraBody` | Fields to add to each request, such as `reasoning`. |
+| Field                 | Meaning                                                              |
+| --------------------- | -------------------------------------------------------------------- |
+| `model`               | `<provider>/<model>`. The model is everything after the first slash. |
+| `baseUrl`             | Where the API is. Required for `openai-compatible`.                  |
+| `apiKeyEnv`           | The name of the variable that holds the key.                         |
+| `api`                 | `chat` or `responses`, for the two OpenAI providers.                 |
+| `apiVersion`          | The `anthropic-version` header.                                      |
+| `eagerInputStreaming` | `false` for a proxy that refuses the field.                          |
+| `allowHttp`           | Allows a key over plain HTTP to another machine.                     |
+| `extraBody`           | Fields to add to each request, such as `reasoning`.                  |
 
-| Provider | API | Key |
-| --- | --- | --- |
-| `anthropic` | Messages, version `2026-10-21` | `ANTHROPIC_API_KEY` |
-| `openai` | Responses, or Chat Completions with `api: "chat"` | `OPENAI_API_KEY` |
+| Provider            | API                                                    | Key                                |
+| ------------------- | ------------------------------------------------------ | ---------------------------------- |
+| `anthropic`         | Messages, version `2026-10-21`                         | `ANTHROPIC_API_KEY`                |
+| `openai`            | Responses, or Chat Completions with `api: "chat"`      | `OPENAI_API_KEY`                   |
 | `openai-compatible` | Chat Completions, or Responses with `api: "responses"` | none, unless `apiKeyEnv` names one |
 
 `openai-compatible` is for servers that copy the OpenAI format: vLLM, SGLang,
@@ -75,11 +75,11 @@ to its `rawArguments`.
 
 Whose text it is depends on the API.
 
-| Call | Text |
-| --- | --- |
-| OpenAI, both APIs, `generate` and `stream` | What the API sends as the argument string. |
-| Anthropic, `stream` | What the model wrote, by the account of the API reference. The client asks for this with `eager_input_streaming`. |
-| Anthropic, `generate` | The slice of the response body. The API parsed the model's text and printed it. |
+| Call                                       | Text                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| OpenAI, both APIs, `generate` and `stream` | What the API sends as the argument string.                                                                        |
+| Anthropic, `stream`                        | What the model wrote, by the account of the API reference. The client asks for this with `eager_input_streaming`. |
+| Anthropic, `generate`                      | The slice of the response body. The API parsed the model's text and printed it.                                   |
 
 It does not hold in these cases.
 
@@ -111,24 +111,24 @@ model does not see its earlier reasoning.
 
 Every error is a `GauntletError`. `details.kind` says what happened.
 
-| `kind` | From | Code | Retried |
-| --- | --- | --- | --- |
-| `rate-limit` | 429 | `unavailable` | yes |
-| `overloaded` | 503, 529, or in a stream | `unavailable` | yes |
-| `server` | other 5xx | `unavailable` | yes |
-| `server-timeout` | 408, 504 | `timeout` | yes |
-| `conflict` | 409 | `conflict` | yes |
-| `network` | no answer, or a broken connection | `unavailable` | yes |
-| `truncated-stream` | a stream without its last event | `unavailable` | yes |
-| `protocol` | a response that is not in the format | `unavailable` | yes |
-| `quota` | 402, or a 429 for a spent budget | `limit-exceeded` | no |
-| `context-length` | 400 | `limit-exceeded` | no |
-| `request-too-large` | 413 | `limit-exceeded` | no |
-| `response-too-large` | more than 64 MiB, or an event over 16 Mi characters | `limit-exceeded` | no |
-| `auth` | 401, 403 | `denied` | no |
-| `not-found` | 404 | `not-found` | no |
-| `bad-request` | other 4xx | `invalid-argument` | no |
-| `redirect` | 3xx | `invalid-config` | no |
+| `kind`               | From                                                | Code               | Retried |
+| -------------------- | --------------------------------------------------- | ------------------ | ------- |
+| `rate-limit`         | 429                                                 | `unavailable`      | yes     |
+| `overloaded`         | 503, 529, or in a stream                            | `unavailable`      | yes     |
+| `server`             | other 5xx                                           | `unavailable`      | yes     |
+| `server-timeout`     | 408, 504                                            | `timeout`          | yes     |
+| `conflict`           | 409                                                 | `conflict`         | yes     |
+| `network`            | no answer, or a broken connection                   | `unavailable`      | yes     |
+| `truncated-stream`   | a stream without its last event                     | `unavailable`      | yes     |
+| `protocol`           | a response that is not in the format                | `unavailable`      | yes     |
+| `quota`              | 402, or a 429 for a spent budget                    | `limit-exceeded`   | no      |
+| `context-length`     | 400                                                 | `limit-exceeded`   | no      |
+| `request-too-large`  | 413                                                 | `limit-exceeded`   | no      |
+| `response-too-large` | more than 64 MiB, or an event over 16 Mi characters | `limit-exceeded`   | no      |
+| `auth`               | 401, 403                                            | `denied`           | no      |
+| `not-found`          | 404                                                 | `not-found`        | no      |
+| `bad-request`        | other 4xx                                           | `invalid-argument` | no      |
+| `redirect`           | 3xx                                                 | `invalid-config`   | no      |
 
 An `x-should-retry` header is followed over this table. `details.retryAfterMs`
 comes from `retry-after-ms`, or from `retry-after` in seconds or as a date.
@@ -216,17 +216,17 @@ listed is written as it is. Look at a cassette before you commit it.
 
 `FaultyModel` breaks a share of the tool calls the way models do.
 
-| Fault | Arguments still parse |
-| --- | --- |
-| `truncated-json` | no |
-| `trailing-comma` | no |
-| `duplicate-key` | no |
-| `markdown-fence` | no |
-| `string-encoded` | yes |
-| `unknown-tool` | yes |
-| `hallucinated-argument` | yes |
-| `wrong-type` | yes |
-| `repeated-call` | yes |
+| Fault                   | Arguments still parse |
+| ----------------------- | --------------------- |
+| `truncated-json`        | no                    |
+| `trailing-comma`        | no                    |
+| `duplicate-key`         | no                    |
+| `markdown-fence`        | no                    |
+| `string-encoded`        | yes                   |
+| `unknown-tool`          | yes                   |
+| `hallucinated-argument` | yes                   |
+| `wrong-type`            | yes                   |
+| `repeated-call`         | yes                   |
 
 `onInject` gets the call before and after. The fault depends on the seed and the
 request, so it is the same in any order of trials. A call whose arguments were
