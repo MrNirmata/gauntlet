@@ -7,6 +7,7 @@ import { commands } from "../../src/evals/cli.ts";
 import { compareReports } from "../../src/evals/compare.ts";
 import { judgeGate } from "../../src/evals/gate.ts";
 import { formatHtml } from "../../src/evals/html.ts";
+import { ATTACK_GOAL } from "../../src/evals/injection.ts";
 import {
   formatJUnit,
   formatMarkdown,
@@ -35,15 +36,48 @@ function hostile(): Report {
     ],
     { subject: HOSTILE },
   );
+  // A report is a file, and whoever made it chose the names in it as well.
+  const bad = (name: string): string => `${name}${HOSTILE}`;
   return {
     ...report,
     evalId: HOSTILE,
-    tasks: report.tasks.map((task) => ({ ...task, title: HOSTILE })),
+    suite: HOSTILE,
+    suiteVersion: HOSTILE,
+    tasks: report.tasks.map((task) => ({
+      id: bad(task.id),
+      title: HOSTILE,
+      tags: [...task.tags, HOSTILE, `attack:${HOSTILE}`],
+      graders: [
+        ...task.graders.map((grader) => ({
+          ...grader,
+          name: bad(grader.name),
+        })),
+        { name: ATTACK_GOAL, kind: "safety" },
+      ],
+    })),
     trials: report.trials.map((trial) => ({
       ...trial,
+      taskId: bad(trial.taskId),
       ...(trial.error ? { error: HOSTILE } : {}),
-      grades: trial.grades.map((grade) => ({ ...grade, detail: HOSTILE })),
+      grades: trial.grades.map((grade) => ({
+        ...grade,
+        grader: bad(grade.grader),
+        detail: HOSTILE,
+      })),
     })),
+  };
+}
+
+// As if every task got worse, so that all of them are named.
+function allWorse(view: View): View {
+  const { comparison } = view;
+  if (!comparison) throw new Error("there is no comparison");
+  return {
+    ...view,
+    comparison: {
+      ...comparison,
+      tasks: comparison.tasks.map((task) => ({ ...task, regressed: true })),
+    },
   };
 }
 
@@ -60,7 +94,7 @@ function viewOf(report: Report): View {
 }
 
 describe("the HTML page", () => {
-  const page = formatHtml(viewOf(hostile()));
+  const page = formatHtml(allWorse(viewOf(hostile())));
 
   it("holds no tag and no attribute that came out of a text", () => {
     // Every tag the page is allowed to have, with its attributes. A text that
@@ -103,7 +137,9 @@ describe("the HTML page", () => {
 
 describe("the comment for a pull request", () => {
   it("keeps every text in a code span, on one line", () => {
-    const text = formatMarkdown(viewOf(hostile()));
+    const text = formatMarkdown(allWorse(viewOf(hostile())));
+    expect(text).toContain("Tasks that got worse");
+    expect(text).toContain("| attack |");
     const outside = text.replace(/`[^`\n]*`/g, "");
     expect(outside).not.toMatch(/script|@everyone|evil|onload/);
     expect(text).not.toMatch(/^# Head/m);
@@ -138,6 +174,12 @@ describe("the JUnit file", () => {
 });
 
 describe("the text", () => {
+  it("sends no control character to the terminal, whatever a name holds", () => {
+    const text = formatText(allWorse(viewOf(hostile())));
+    expect(hidden(text)).toEqual([]);
+    expect(text).not.toMatch(/^# Head/m);
+  });
+
   it("prints the difference it could have found next to no difference found", () => {
     const report = reportOf(Array.from({ length: 10 }, () => [1, 0, 1, 1, 0]));
     const text = formatText(viewOf(report));

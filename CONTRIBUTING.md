@@ -4,7 +4,7 @@ Issues and pull requests are welcome. A useful change is one scenario or one ada
 
 ## Checks
 
-Node 22 and pnpm are required.
+Node 22.13 or later and pnpm are required.
 
 ```
 pnpm install

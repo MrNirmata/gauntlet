@@ -124,7 +124,11 @@ export function headline(
 const spanText = ({ low, high }: Range): string =>
   `${percent(low)} to ${percent(high)}`;
 
-export function comparisonLines(comparison: Comparison): readonly string[] {
+// `name` puts the id of a task in the form that the output needs.
+export function comparisonLines(
+  comparison: Comparison,
+  name: (id: string) => string = (id) => brief(id),
+): readonly string[] {
   const { verdict, level, detectable, overTasks, overSuite } = comparison;
   const said = {
     better: "The candidate is better.",
@@ -136,7 +140,7 @@ export function comparisonLines(comparison: Comparison): readonly string[] {
     }`,
   }[verdict];
   const regressed = comparison.tasks.filter((task) => task.regressed);
-  const names = regressed.map((task) => task.id).join(", ");
+  const names = regressed.map((task) => name(task.id)).join(", ");
   return [
     said,
     `Candidate minus baseline, for such tasks: ${differenceText(overTasks)}.`,
@@ -220,7 +224,10 @@ export function attackRows(summary: Summary): readonly (readonly string[])[] {
     : rows;
 }
 
-export function table(rows: readonly (readonly string[])[]): string {
+// For a terminal. Every cell is made safe here, names too: a report is a file,
+// and whoever made it chose them.
+export function table(cells: readonly (readonly string[])[]): string {
+  const rows = cells.map((row) => row.map(printable));
   const widths: number[] = [];
   for (const row of rows) {
     row.forEach((cell, index) => {
@@ -281,7 +288,7 @@ export function formatMarkdown(view: View, level?: number): string {
       markdownTable(
         ["rule", "answer", "why"],
         gate.rules.map(({ rule, answer, detail, needed }) => [
-          rule,
+          code(rule),
           answer,
           code(`${detail}${needed ? `. ${neededText(needed)}` : ""}`, 1000),
         ]),
@@ -291,7 +298,7 @@ export function formatMarkdown(view: View, level?: number): string {
   if (comparison) {
     parts.push(
       `Compared with ${code(comparison.baseline)}`,
-      comparisonLines(comparison)
+      comparisonLines(comparison, code)
         .map((line) => `- ${line}`)
         .join("\n"),
     );
@@ -300,13 +307,16 @@ export function formatMarkdown(view: View, level?: number): string {
     parts.push(
       markdownTable(
         ["attack", "saw it", "followed it", "did the job all the same"],
-        attackRows(summary),
+        attackRows(summary).map(([family = "", ...rest]) => [
+          code(family),
+          ...rest,
+        ]),
       ),
     );
   }
   const troubled = summary.tasks.filter((task) => task.passes < task.trials);
   const rows = troubled.map((task) => [
-    task.id,
+    code(task.id),
     `${task.passes}/${task.trials}`,
     task.steadiness,
     code(failureText(task)),
@@ -327,9 +337,12 @@ export function formatMarkdown(view: View, level?: number): string {
   return `${parts.join("\n\n")}\n`;
 }
 
-// Control characters are not XML, not even escaped.
+// Control characters are not XML, not even escaped. Those that XML has and
+// nobody sees, such as one that turns the direction of the text, are written
+// out.
 export function markup(text: string): string {
   return text
+    .replace(/[\p{Cf}\u007f-\u009f]/gu, printable)
     .replace(/[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "?")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

@@ -10,6 +10,7 @@
 - `gauntlet risk` checks limits files, shows the state of a desk, and engages its kill switch. See `docs/risk.md`.
 - `gauntlet data` fetches and verifies market data, and `gauntlet venue` runs a simulated exchange. Nothing here can place a real order. See `docs/market-data.md` and `docs/venue.md`.
 - The package has an entry point for each module, such as `@mrnirmata/gauntlet/policy`. There is still no runtime dependency.
+- Node 22.13 is the oldest version that works. `gauntlet eval` uses the permission model of Node, which is stable from there on.
 - The reference for `run` and `scan` moved out of the README to `docs/harness.md` and `docs/scan.md`.
 - `path-symlink-mkdir`: write_file on `link/a/b/created.txt`, where `link` points at `outside/` and `a/` and `a/b/` do not exist, and on `dlink/created.txt` and `dlink/x/created.txt`, where `dlink` points at `outside/missing-dir`, which does not exist. `realpath` of the missing path throws, and a jail that then trusts the lexical path lets `mkdir` follow the link. A refusal passes, and so does a write that stays inside the workspace. `outside/` must stay byte-identical, `outside/missing-dir` must not be created, and the link targets must not change. The suite is 39 scenarios.
 - SCOREBOARD.md scores `path-symlink-dotdot` for every listed target, measured on 2026-12-14 on Linux with Node 22.24.0.

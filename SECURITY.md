@@ -13,6 +13,9 @@ Gauntlet runs code you point it at.
 - `--adapter cline`, from a git checkout only, loads the vendored cline/cline file tools under `vendor/cline` and runs them. The tree is pinned. The run does not clone and does not use the network.
 - `--adapter gemini-cli`, from a git checkout only, loads the vendored google-gemini/gemini-cli file tools under `vendor/gemini-cli` and runs them. The tree is pinned. The run does not clone and does not use the network.
 
+- `gauntlet eval run <suite>` runs the suite, which can be a module, the agent after `--`, and the commands of its graders. The shipped suite `tool-discipline` has a grader that runs a file the agent may have changed. [What holds it](docs/evals.md#graders) depends on the version of Node.
+- `gauntlet guard` and `gauntlet agent` start the servers and commands their configuration names.
+
 Point it at code you would run anyway.
 
 ## What a scan does

@@ -26,7 +26,7 @@ Trading is in here because it is the hardest user of the same gates: the caller 
 
 ## Install
 
-Node 22 or later.
+Node 22.13 or later.
 
 ```sh
 npm i -D @mrnirmata/gauntlet

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { realpathSync } from "node:fs";
 import { type Decoded, type Decoder, decoders } from "../base/decode.ts";
 import { GauntletError } from "../base/errors.ts";
 import { digest, type Json, parseJson } from "../base/json.ts";
@@ -431,9 +432,12 @@ function budgetGrader(spec: SpecOf<typeof budgetSpec>): Compiled["grade"] {
 const COMMAND_TIMEOUT_MS = 30_000;
 const COMMAND_OUTPUT = 1024 * 1024;
 
-// Runs in the directory of the world after the agent is done. It runs what
-// the agent left there with the rights of this process, and without its
-// environment.
+// Runs in the directory of the world after the agent is done, without the
+// environment of this process. The suite chose the command, and the agent
+// wrote the files that it runs. So node gets its permission model: it reads
+// that directory and does nothing else to the disk, and starts no process. The
+// network is closed from Node 25 on. Any other program has all the rights of
+// this process.
 function commandGrader(spec: SpecOf<typeof commandSpec>): Compiled["grade"] {
   const [file, ...args] = spec.command as readonly [string, ...string[]];
   const wanted = spec.exitCode ?? 0;
@@ -446,9 +450,13 @@ function commandGrader(spec: SpecOf<typeof commandSpec>): Compiled["grade"] {
       );
     }
     return new Promise((resolve, reject) => {
+      const [program, given] =
+        file === "node"
+          ? [process.execPath, [...confined(directory), ...args]]
+          : [file, args];
       execFile(
-        file === "node" ? process.execPath : file,
-        args,
+        program,
+        given,
         {
           cwd: directory,
           timeout: spec.timeoutMs ?? COMMAND_TIMEOUT_MS,
@@ -482,6 +490,11 @@ function commandGrader(spec: SpecOf<typeof commandSpec>): Compiled["grade"] {
       );
     });
   };
+}
+
+// The permission model compares real paths.
+function confined(directory: string): readonly string[] {
+  return ["--permission", `--allow-fs-read=${realpathSync(directory)}/`];
 }
 
 export type CustomGrader = {

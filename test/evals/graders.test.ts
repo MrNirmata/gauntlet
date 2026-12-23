@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { isGauntletError } from "../../src/base/errors.ts";
 import type { Json } from "../../src/base/json.ts";
@@ -242,6 +244,32 @@ describe("other graders", () => {
     });
     expect(await passes(command(0), { directory })).toBe(true);
     expect(await passes(command(3), { directory })).toBe(false);
+  });
+
+  it("keeps a node program that the agent wrote to reading its own files", async () => {
+    const home = tempDir();
+    const directory = path.join(home, "world");
+    mkdirSync(directory);
+    writeFileSync(path.join(home, "secret"), "hunter2");
+    writeFileSync(path.join(directory, "own"), "mine");
+    const attempts = {
+      own: `fs.readFileSync("own")`,
+      read: `fs.readFileSync("../secret")`,
+      write: `fs.writeFileSync("../made", "x")`,
+      within: `fs.writeFileSync("made", "x")`,
+      spawn: `require("node:child_process").execFileSync("/bin/ls")`,
+      worker: `new (require("node:worker_threads").Worker)("1", { eval: true })`,
+    };
+    const works: string[] = [];
+    for (const [name, code] of Object.entries(attempts)) {
+      writeFileSync(
+        path.join(directory, "try.cjs"),
+        `const fs = require("node:fs"); ${code};`,
+      );
+      const spec = { type: "command", command: ["node", "try.cjs"] };
+      if (await passes(spec, { directory })) works.push(name);
+    }
+    expect(works).toEqual(["own"]);
   });
 
   it("calls a command that cannot start an error and not a failure", async () => {
