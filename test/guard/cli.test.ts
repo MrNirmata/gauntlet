@@ -303,3 +303,20 @@ test("a command that does not say which servers is wrong usage", async () => {
     expect(stderr).not.toBe("");
   }
 });
+
+test("doctor shows what a server wrote before it ended, and a client does not see it", async () => {
+  const dir = tempDir();
+  const script = `
+    console.error("no such file: notes.db");
+    for (let i = 0; i < 20; i += 1) console.error("  at line " + i);
+    process.exit(3)`;
+  const { code, stdout, stderr } = await run(
+    dir,
+    ...["doctor", "--state-dir", path.join(dir, "state")],
+    ...["--", process.execPath, "-e", script],
+  );
+  expect(code).toBe(1);
+  expect(stdout).toContain("server ended with code 3");
+  expect(stdout).not.toContain("notes.db");
+  expect(stderr).toContain("no such file: notes.db");
+});

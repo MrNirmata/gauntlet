@@ -114,23 +114,37 @@ export async function startProcess(
 
   const writer = new LineWriter(child.stdin, 4 * options.maxMessageBytes);
   const read = readLines(child.stdout, options.maxMessageBytes, options.onLine);
-  void readLines(child.stderr, MAX_STDERR_LINE, stderrLogger(clock, logger));
+  const last: string[] = [];
+  const log = stderrLogger(clock, logger);
+  const readErrors = readLines(child.stderr, MAX_STDERR_LINE, (line) => {
+    log(line);
+    last.push(textOf(line).slice(0, MAX_LAST_LINE));
+    if (last.length > LAST_LINES) last.shift();
+  });
+  let stopping: Promise<void> | undefined;
   const ended = new Promise<string>((resolve) => {
     child.once("exit", (code, signal) => {
       const how = signal === null ? `with code ${code}` : `on ${signal}`;
       // A child of the server can hold the pipe open after the server is gone.
       const drained = new AbortController();
       void Promise.race([
-        read,
+        Promise.all([read, readErrors]),
         clock.sleep(DRAIN_MS, drained.signal).catch(() => {}),
       ]).then(() => {
         drained.abort();
+        // Why it ended is most often there, and a client is not told: the text
+        // can hold anything.
+        if (!stopping && code !== 0 && last.length > 0) {
+          logger.warn("the last lines of a server that ended", {
+            server: options.name,
+            text: last.join("\n"),
+          });
+        }
         resolve(how);
       });
     });
   });
 
-  let stopping: Promise<void> | undefined;
   const stop = async (): Promise<void> => {
     // Before any signal. What a wrapper started is found through the wrapper,
     // and after it has gone there is no way to it.
@@ -165,6 +179,9 @@ export async function startProcess(
 const DRAIN_MS = 250;
 const MAX_STDERR_LINE = 8 * 1024;
 const STDERR_LINES = 100;
+// Node writes the reason first and up to 20 lines of a stack after it.
+const LAST_LINES = 30;
+const MAX_LAST_LINE = 500;
 const STDERR_WINDOW_MS = 10_000;
 
 // A server that writes to stderr without end must not fill the client's log.
@@ -184,10 +201,12 @@ function stderrLogger(clock: Clock, logger: Logger): (line: Line) => void {
     }
     count += 1;
     if (count > STDERR_LINES) return;
-    logger.info("server stderr", {
-      text: line.ok ? line.text : `[a line that is ${line.problem}]`,
-    });
+    logger.info("server stderr", { text: textOf(line) });
   };
+}
+
+function textOf(line: Line): string {
+  return line.ok ? line.text : `[a line that is ${line.problem}]`;
 }
 
 function killAll(child: ChildProcess): void {

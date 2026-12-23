@@ -165,7 +165,7 @@ import { openFileJournal } from "@mrnirmata/gauntlet/journal";
 import { createRuntime } from "@mrnirmata/gauntlet/runtime";
 ```
 
-The page of a module has its API. The scenario runner is at the root of the package, see [the harness](docs/harness.md#use-it-from-code).
+TypeScript needs `@types/node` beside it. The page of a module has its API. The scenario runner is at the root of the package, see [the harness](docs/harness.md#use-it-from-code).
 
 ## What it is not
 
