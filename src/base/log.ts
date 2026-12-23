@@ -1,7 +1,7 @@
 import { printableJson } from "../text.ts";
 import { type Clock, systemClock } from "./clock.ts";
 import { setOwn } from "./json.ts";
-import { isSecret, scrubSecrets } from "./secrets.ts";
+import { isSecret, scrubbedPrefix } from "./secrets.ts";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 export type LogFields = Readonly<Record<string, unknown>>;
@@ -172,10 +172,9 @@ function spend(budget: Budget): boolean {
 }
 
 function cleanString(text: string, budget: Budget): string {
-  // The cut comes after the scrub: half a key block no longer looks like one.
-  const clean = scrubSecrets(text.slice(0, 2 * MAX_STRING));
+  const clean = scrubbedPrefix(text, MAX_STRING);
   const room = Math.max(0, Math.min(MAX_STRING, budget.chars));
-  budget.chars -= clean.length;
-  if (clean.length <= room && text.length <= 2 * MAX_STRING) return clean;
-  return `${clean.slice(0, room)}… (${text.length} characters)`;
+  budget.chars -= clean.text.length;
+  if (clean.whole && clean.text.length <= room) return clean.text;
+  return `${clean.text.slice(0, room)}… (${text.length} characters)`;
 }

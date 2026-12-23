@@ -47,3 +47,23 @@ export function scrubSecrets(text: string): string {
   for (const [shape, instead] of SHAPES) clean = clean.replace(shape, instead);
   return clean;
 }
+
+// No secret with a known shape is longer than this, apart from a private key
+// block, which is recognised without its end.
+const LONGEST_SECRET = 2048;
+
+// The start of a text, scrubbed, without scrubbing all of it. Cutting first
+// can leave half a secret at the edge, which has no known shape. So the last
+// stretch before the cut is read and never returned.
+export function scrubbedPrefix(
+  text: string,
+  limit: number,
+): { readonly text: string; readonly whole: boolean } {
+  const window = 2 * limit + LONGEST_SECRET;
+  const clean = scrubSecrets(text.slice(0, window));
+  if (text.length <= window) {
+    return { text: clean.slice(0, limit), whole: clean.length <= limit };
+  }
+  const safe = Math.max(0, clean.length - LONGEST_SECRET);
+  return { text: clean.slice(0, Math.min(limit, safe)), whole: false };
+}

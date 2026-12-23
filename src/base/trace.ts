@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { Clock } from "./clock.ts";
 import { GauntletError, messageOf } from "./errors.ts";
 import type { Prng } from "./prng.ts";
-import { isSecret, scrubSecrets } from "./secrets.ts";
+import { isSecret, scrubbedPrefix } from "./secrets.ts";
 
 export type SpanContext = {
   // 32 and 16 lower case hex digits, not all zero.
@@ -295,11 +295,9 @@ function nameOf(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
 }
 
-// A span leaves the machine, so it gets the treatment of a log line. The text
-// is cut wide, scrubbed, and cut again: half a key at the edge of the first
-// cut has no known shape, and the second cut drops it.
+// A span leaves the machine, so it gets the treatment of a log line.
 function cut(text: string): string {
-  return scrubSecrets(text.slice(0, 4 * MAX_TEXT)).slice(0, MAX_TEXT);
+  return scrubbedPrefix(text, MAX_TEXT).text;
 }
 
 function cutValue(key: string, value: AttributeValue): AttributeValue {
