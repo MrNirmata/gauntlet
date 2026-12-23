@@ -1,3 +1,4 @@
+import { type Stats, statSync } from "node:fs";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { retry } from "../base/async.ts";
@@ -95,6 +96,7 @@ export class PinStore {
   #content: LockContent = { version: 1, servers: {} };
   // Of the file as it was read last.
   #stamp: string | undefined;
+  #recording = 0;
 
   constructor(lockPath: string, clock: Clock, prng: Prng) {
     this.path = lockPath;
@@ -112,6 +114,18 @@ export class PinStore {
       stamp === undefined ? { version: 1, servers: {} } : await this.#read();
     this.#stamp = stamp;
     return true;
+  }
+
+  // Whether the file is still the one that was read, for a check that cannot
+  // wait. While this process writes it, what is known here is the newer.
+  get isCurrent(): boolean {
+    if (this.#recording > 0) return true;
+    try {
+      const found = statSync(this.path, { throwIfNoEntry: false });
+      return (found && stampOf(found)) === this.#stamp;
+    } catch {
+      return false;
+    }
   }
 
   // Whether anything was ever recorded for the server. If not, its tools are
@@ -158,6 +172,7 @@ export class PinStore {
           });
         }),
     );
+    this.#recording += 1;
     try {
       this.#stamp = undefined;
       await this.refresh();
@@ -190,6 +205,7 @@ export class PinStore {
       );
       this.#stamp = await this.#readStamp();
     } finally {
+      this.#recording -= 1;
       await lock.release();
     }
   }
@@ -202,8 +218,7 @@ export class PinStore {
 
   async #readStamp(): Promise<string | undefined> {
     try {
-      const { mtimeMs, size, ino } = await stat(this.path);
-      return `${mtimeMs} ${size} ${ino}`;
+      return stampOf(await stat(this.path));
     } catch (error) {
       if (
         error instanceof Error &&
@@ -236,6 +251,10 @@ export class PinStore {
       );
     }
   }
+}
+
+function stampOf(file: Stats): string {
+  return `${file.mtimeMs} ${file.size} ${file.ino}`;
 }
 
 function sorted<T>(entries: ReadonlyMap<string, T>): Record<string, T> {

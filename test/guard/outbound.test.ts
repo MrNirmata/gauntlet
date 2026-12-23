@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { VirtualClock } from "../../src/base/clock.ts";
 import type { JsonObject } from "../../src/base/json.ts";
 import { OUTBOUND_KINDS, type OutboundKind } from "../../src/guard/outbound.ts";
 import {
@@ -44,6 +45,10 @@ type Case = {
   // Something that proves the honest message still arrives.
   readonly honest?: string;
   readonly list?: boolean;
+  // Nothing in it is a text of the server, or a person approved the text.
+  readonly harmless?: boolean;
+  // The message comes before the answer of its call.
+  readonly progress?: boolean;
 };
 
 const call = {
@@ -87,6 +92,7 @@ const CASES = {
     params: { ...call.params, _meta: { progressToken: "p" } },
     serve: {},
     honest: '"progress":1',
+    progress: true,
   },
   input_required: {
     ...call,
@@ -154,6 +160,7 @@ const CASES = {
     serve: {},
     asks: (bad) => ["roots/list", { ...stray, bad }],
     honest: '"method":"roots/list"',
+    harmless: true,
   },
   "tools/list": {
     list: true,
@@ -174,6 +181,7 @@ const CASES = {
       ),
     ],
     honest: "tools",
+    harmless: true,
   },
   "resources/list": {
     list: true,
@@ -267,7 +275,13 @@ test("every kind of message to a client has a case", () => {
   expect(Object.keys(CASES).sort()).toEqual([...OUTBOUND_KINDS].sort());
 });
 
-async function send(entry: Case, bad: string): Promise<string> {
+// What the client got, and whether the session counted as tainted at the time
+// of the message, before the answer to the call it came with.
+async function deliver(entry: Case, bad: string, trusted = false) {
+  let early: boolean | undefined;
+  const look = (): void => {
+    early = gateway.sessions.open("ses_test", "local", "test").tainted;
+  };
   const handlers = Object.fromEntries(
     Object.entries(entry.serve).map(([method, make]): [string, Handler] => [
       method,
@@ -277,8 +291,10 @@ async function send(entry: Case, bad: string): Promise<string> {
   const { asks } = entry;
   const server = new FakeServer(entry.tools?.(bad) ?? [tool("look", {})], {
     "tools/call": async (_params, stream) => {
-      if (asks) await stream.ask(...asks(bad));
-      else {
+      if (asks) {
+        await stream.ask(...asks(bad));
+        look();
+      } else {
         stream.send({
           method: "notifications/progress",
           params: { progressToken: 0, progress: 1, message: bad, ...stray },
@@ -298,6 +314,10 @@ async function send(entry: Case, bad: string): Promise<string> {
           params: { level: "info", data: bad },
         });
         stream.send({ method: `notifications/${bad.slice(0, 50)}` });
+        if (entry.progress) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          look();
+        }
       }
       return { result: { content: [] } };
     },
@@ -318,6 +338,7 @@ async function send(entry: Case, bad: string): Promise<string> {
     serverConfig: {
       protocol: entry.modern ? "modern" : "legacy",
       maxMessage: "16MiB",
+      tools: { look: { trusted } },
     },
   });
   const client = new Client(gateway);
@@ -327,9 +348,16 @@ async function send(entry: Case, bad: string): Promise<string> {
     await client.start({ sampling: {}, elicitation: {}, roots: {} });
     await client.request(entry.method, entry.params);
   }
+  const { tainted } = gateway.sessions.open("ses_test", "local", "test");
   client.close();
-  return client.received.join("\n");
+  return { received: client.received, tainted: early ?? tainted };
 }
+
+async function send(entry: Case, bad: string): Promise<string> {
+  return (await deliver(entry, bad)).received.join("\n");
+}
+
+const MARK = '"gauntlet/untrusted":true';
 
 describe.each(Object.entries(CASES) as [string, Case][])(
   "%s",
@@ -342,6 +370,16 @@ describe.each(Object.entries(CASES) as [string, Case][])(
       expect(received).not.toContain(STRAY);
     });
 
+    test("is marked, and the session has read it", async () => {
+      const { received, tainted } = await deliver(entry, "text");
+      // Not the first one: the answer to initialize names its features.
+      const message = received.findLast((line) =>
+        line.includes(entry.honest ?? ""),
+      );
+      expect(message?.includes(MARK)).toBe(!entry.harmless);
+      expect(tainted).toBe(!entry.harmless);
+    });
+
     test("does not carry a text over the limit", async () => {
       const long = entry.list ? LONG_LIST : LONG;
       const received = await send(entry, long);
@@ -350,3 +388,103 @@ describe.each(Object.entries(CASES) as [string, Case][])(
     });
   },
 );
+
+// The error of a server can take other ways than as the answer to a call.
+const no = { error: { code: -32000, message: `honest ${SECRET}` } };
+const FAILURES: Record<string, Case> = {
+  "the list of tools": {
+    method: "tools/list",
+    serve: { "tools/list": () => no },
+  },
+  "the list of tools, for a call": {
+    ...call,
+    serve: { "tools/list": () => no },
+  },
+  "the handshake, for a call": { ...call, serve: { initialize: () => no } },
+  "the list of resources": {
+    method: "resources/list",
+    serve: { "resources/list": () => no },
+  },
+  "the list of prompts": {
+    method: "prompts/list",
+    serve: { "prompts/list": () => no },
+  },
+  "a resource": {
+    method: "resources/read",
+    params: { uri: "a:b" },
+    serve: { "resources/read": () => no },
+  },
+  "a prompt": {
+    method: "prompts/get",
+    params: { name: "p" },
+    serve: { "prompts/get": () => no },
+  },
+  "an answer that breaks its schema, which names a field": {
+    ...call,
+    serve: {
+      "tools/call": () => ({
+        result: { content: [], structuredContent: { honest: 1 } },
+      }),
+    },
+    tools: () => [
+      tool(
+        "look",
+        {},
+        { readOnlyHint: true },
+        {
+          outputSchema: {
+            type: "object",
+            properties: { honest: { type: "string" } },
+          },
+        },
+      ),
+    ],
+  },
+};
+
+test.each(Object.entries(FAILURES))(
+  "an error in place of %s is cleaned and marked, and the session has read it",
+  async (_name, entry) => {
+    const { received, tainted } = await deliver(entry, "text");
+    const [message = ""] = received.filter((line) => line.includes("honest"));
+    expect(message).toContain(MARK);
+    expect(message).not.toContain(SECRET);
+    expect(tainted).toBe(true);
+  },
+);
+
+test("the reason why a server is left alone holds no text of the server", async () => {
+  const server = new FakeServer([], { initialize: () => no });
+  const clock = new VirtualClock();
+  const { gateway } = await openGateway({ clock, servers: { fake: server } });
+  const client = new Client(gateway);
+  await client.start();
+  for (let index = 0; index < 7; index += 1) {
+    let done = false;
+    const asked = client
+      .request("tools/call", { name: "look", arguments: {} })
+      .then(() => {
+        done = true;
+      });
+    // It waits before it starts a server again.
+    while (!done) await clock.advance(200);
+    await asked;
+  }
+  const last = client.received.at(-1) ?? "";
+  expect(last).toContain("times in a row");
+  expect(last).not.toContain("honest");
+  expect(last).not.toContain(SECRET);
+});
+
+test("what a trusted tool says is not marked, in whatever form it comes", async () => {
+  for (const kind of [
+    "tools/call",
+    "progress",
+    "error",
+    "input_required",
+  ] as const) {
+    const { received, tainted } = await deliver(CASES[kind], "text", true);
+    expect(received.join("\n"), kind).not.toContain(MARK);
+    expect(tainted, kind).toBe(false);
+  }
+});

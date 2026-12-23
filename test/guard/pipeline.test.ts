@@ -333,12 +333,12 @@ describe("taint", () => {
       undefined,
     );
     await first.gateway.close();
-    const second = await started(options, "ses_new");
+    const second = await started(options, "run-new");
     const read = await second.client.call("look", { path: "a" });
     expect(read._meta).toEqual({ "gauntlet/untrusted": true });
     expect((await second.client.call("put", { path: "a" })).isError).toBe(true);
     await second.gateway.close();
-    const third = await started(options, "ses_new");
+    const third = await started(options, "run-new");
     expect((await third.client.call("put", { path: "a" })).isError).toBe(true);
   });
 
@@ -359,7 +359,7 @@ describe("taint", () => {
 describe("a planted secret", () => {
   const canary = "canary-7f3d91c2";
 
-  test("ends the session, and is written nowhere", async () => {
+  test("stops the call and every later one, and is written nowhere", async () => {
     const server = shop();
     const { client, gateway, logs, setup } = await started({
       servers: { shop: server },
@@ -371,9 +371,6 @@ describe("a planted secret", () => {
     const after = await client.call("look", { path: "a" });
     expect(after.isError).toBe(true);
     expect(server.calls).toEqual([]);
-    const other = new Client(gateway, "ses_other");
-    await other.start();
-    expect((await other.call("look", { path: "a" })).isError).toBe(undefined);
     expect(dataOf(await recordsOf(gateway), "tripped")).toHaveLength(1);
     const written = [...logs, ...filesOf(setup.stateDir)].join("\n");
     expect(written).not.toContain(canary);

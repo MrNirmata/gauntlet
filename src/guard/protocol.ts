@@ -88,6 +88,9 @@ export class RpcFailure extends Error {
   }
 }
 
+// An error whose text a server wrote.
+export class ServerFailure extends RpcFailure {}
+
 const MAX_DEPTH = 100;
 const MAX_ID_CHARS = 256;
 const MAX_METHOD_CHARS = 128;

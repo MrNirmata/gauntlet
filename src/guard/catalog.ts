@@ -73,6 +73,8 @@ export class Catalog {
   readonly #options: CatalogOptions;
   readonly #prefixed: boolean;
   readonly #listed = new Map<string, Listed>();
+  // The names a server had in its last list, also while it is away.
+  readonly #last = new Map<string, ReadonlySet<string>>();
   readonly #loading = new Map<string, Promise<void>>();
   #tools: ReadonlyMap<string, CatalogTool> = new Map();
   #shown = "";
@@ -111,20 +113,35 @@ export class Catalog {
 
   // What the client calls. Servers that were not asked yet are asked now.
   async find(exposed: string): Promise<CatalogTool | undefined> {
-    const found = this.#tools.get(exposed);
-    if (found && !found.blocked && this.#listed.has(found.server)) return found;
+    // It may have been approved in another process, or taken back.
+    if (await this.#options.pins.refresh()) this.#build();
+    const found = this.#here(exposed);
+    if (found && !found.blocked) return found;
     const missing = this.#options.servers.filter(
       (server) =>
         !this.#listed.has(server.name) &&
         (!this.#prefixed || exposed.startsWith(server.name + SEPARATOR)),
     );
-    if (missing.length > 0) {
-      await Promise.all(missing.map((server) => this.#load(server)));
-    } else if (await this.#options.pins.refresh()) {
-      // It may have been approved in another process.
-      this.#build();
-    }
-    return this.#tools.get(exposed);
+    const failed = (
+      await Promise.allSettled(missing.map((server) => this.#load(server)))
+    ).find((result) => result.status === "rejected");
+    const now = this.#here(exposed);
+    // A tool that another server has is known, also when it is blocked
+    // because of the one that is away.
+    if (!now && failed) throw failed.reason;
+    return now;
+  }
+
+  // The tool as far as is known without waiting, for the last check before a
+  // call goes out. Undefined when the lock file is not the one that was read,
+  // or the server has ended.
+  current(exposed: string): CatalogTool | undefined {
+    return this.#options.pins.isCurrent ? this.#here(exposed) : undefined;
+  }
+
+  #here(exposed: string): CatalogTool | undefined {
+    const tool = this.#tools.get(exposed);
+    return tool && this.#listed.has(tool.server) ? tool : undefined;
   }
 
   // A server started again or said that its list changed.
@@ -188,6 +205,10 @@ export class Catalog {
         file: pins.path,
       });
     }
+    this.#last.set(
+      server.name,
+      new Set([...tools.map((tool) => tool.name), ...twice]),
+    );
     this.#listed.set(server.name, { tools, generation });
     this.#build();
   }
@@ -200,7 +221,8 @@ export class Catalog {
         const tool = this.#entry(server, definition);
         const other = tools.get(tool.exposed);
         if (!other) {
-          tools.set(tool.exposed, tool);
+          const taken = this.#takenFrom(tool);
+          tools.set(tool.exposed, taken ? { ...tool, blocked: taken } : tool);
           continue;
         }
         // The first one winning would let a server take the place of another
@@ -230,10 +252,28 @@ export class Catalog {
     if (changed) onChange();
   }
 
+  // Why a name may belong to a server that is away. Without prefixes the name
+  // is all a client has, and a call to it was meant for that server.
+  #takenFrom(tool: CatalogTool): string | undefined {
+    if (this.#prefixed) return undefined;
+    const { servers, pins } = this.#options;
+    for (const { name } of servers) {
+      if (name === tool.server || this.#listed.has(name)) continue;
+      const last = this.#last.get(name);
+      if (last?.has(tool.name) || pins.names(name).includes(tool.name)) {
+        return `${tool.name} belongs to ${name}, which does not answer, and ${tool.server} has a tool of that name as well. Set prefix to "always"`;
+      }
+      if (!last && !pins.knows(name)) {
+        return `${name} has never answered, so nobody knows whether ${tool.name} is one of its names. Start it once, or set prefix to "always"`;
+      }
+    }
+    return undefined;
+  }
+
   #entry(server: CatalogServer, definition: ToolDefinition): CatalogTool {
     const { name } = definition;
     const exposed = this.#prefixed ? `${server.name}${SEPARATOR}${name}` : name;
-    const { rules } = this.#options;
+    const { rules, logger } = this.#options;
     const pin = this.#options.pins.check(server.name, definition);
     const findings = inspectTool(definition);
     const settings = Object.hasOwn(server.config.tools, name)
@@ -251,8 +291,14 @@ export class Catalog {
       }
       mirroredParams(definition.inputSchema);
     } catch (error) {
-      // What cannot be checked or shown does not run.
-      blocked = `the definition of ${name} cannot be used: ${messageOf(error)}`;
+      // What cannot be checked or shown does not run. The reason can quote the
+      // definition, so it is for the log and not for the client.
+      logger.warn("a definition cannot be used", {
+        server: server.name,
+        tool: name,
+        reason: messageOf(error),
+      });
+      blocked = `the definition of ${name} cannot be used. The log of the gateway says why`;
     }
     return {
       server: server.name,

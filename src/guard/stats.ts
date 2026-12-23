@@ -53,6 +53,8 @@ export async function collectStats(
   let to: number | undefined;
   for await (const { stream, type, data, ts } of records) {
     if (!stream.startsWith("guard:") || !isRecord(data)) continue;
+    // What a person did, and no session.
+    if (type === "lifted") continue;
     from = Math.min(from ?? ts, ts);
     to = Math.max(to ?? ts, ts);
     sessions.add(stream);

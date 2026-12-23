@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import {
   type Command,
@@ -7,55 +7,33 @@ import {
   EXIT,
   type Flag,
 } from "../base/command.ts";
-import { decoders as d, decode } from "../base/decode.ts";
-import { GauntletError, isGauntletError, messageOf } from "../base/errors.ts";
+import { isGauntletError, messageOf } from "../base/errors.ts";
 import { atomicWriteFile } from "../base/files.ts";
-import { createLogger, type Logger, type LogLevel } from "../base/log.ts";
+import type { Logger } from "../base/log.ts";
 import { OtlpExporter } from "../base/otlp.ts";
 import { Prng } from "../base/prng.ts";
-import { printable, printableJson } from "../text.ts";
-import { bareSetup, type GuardSetup, loadSetup, stateRoot } from "./config.ts";
+import { printable } from "../text.ts";
+import { decide, pending, unlock } from "./cli-approvals.ts";
+import { learn, stats } from "./cli-journal.ts";
 import {
-  decidePending,
-  listPending,
-  type PendingApproval,
-  serveControl,
-} from "./control.ts";
+  CONFIG_FLAG,
+  JSON_FLAG,
+  LEVEL_FLAG,
+  loggerOf,
+  printJson,
+  STATE_FLAG,
+  usage,
+} from "./cli-shared.ts";
+import { bareSetup, type GuardSetup, loadSetup } from "./config.ts";
+import { serveControl } from "./control.ts";
 import { diagnose } from "./doctor.ts";
 import type { FleetDeps } from "./fleet.ts";
 import { Gateway } from "./gateway.ts";
 import { serveHttp } from "./http.ts";
-import { learnPolicy } from "./learn.ts";
-import { readState } from "./ledger.ts";
 import { diffDefinitions, PinStore } from "./pins.ts";
 import { type ReviewedTool, reviewServers } from "./review.ts";
-import { collectStats, type GuardStats } from "./stats.ts";
 import { serveStdio } from "./stdio.ts";
 import { diffText, type Rewrite, unwrapConfig, wrapConfig } from "./wrap.ts";
-
-const JSON_FLAG: Flag = {
-  name: "json",
-  type: "boolean",
-  describe: "print one JSON object",
-};
-const STATE_FLAG: Flag = {
-  name: "state-dir",
-  type: "string",
-  value: "<dir>",
-  describe: "where the journal and the approvals are",
-};
-const CONFIG_FLAG: Flag = {
-  name: "config",
-  type: "string",
-  value: "<file>",
-  describe: "the configuration of the gateway",
-};
-const LEVEL_FLAG: Flag = {
-  name: "log-level",
-  type: "string",
-  choices: ["debug", "info", "warn", "error"],
-  describe: "what is logged on stderr, warn by default",
-};
 
 // Which servers, for a command that starts them.
 const SETUP_FLAGS: readonly Flag[] = [
@@ -121,14 +99,6 @@ const TRACES_FLAG: Flag = {
   describe:
     "send spans to this OTLP address, such as http://localhost:4318/v1/traces",
 };
-
-function loggerOf(context: CommandContext): Logger {
-  return createLogger({
-    level: (context.string("log-level") ?? "warn") as LogLevel,
-    clock: context.clock,
-    write: (line) => context.stderr(`${line}\n`),
-  });
-}
 
 function depsOf(context: CommandContext, logger: Logger): FleetDeps {
   return {
@@ -204,10 +174,6 @@ function pairs(items: readonly string[], flag: string): [string, string][] {
     if (at < 1) throw usage(`--${flag} takes name=value`);
     return [item.slice(0, at), item.slice(at + 1)];
   });
-}
-
-function usage(message: string): GauntletError {
-  return new GauntletError("invalid-argument", message);
 }
 
 // Opens the gateway, serves until serve is done, and closes everything in an
@@ -464,295 +430,6 @@ const pin: Command = {
   },
 };
 
-// The state directories a command without --config looks at.
-async function stateDirs(context: CommandContext): Promise<readonly string[]> {
-  const { cwd, env } = context;
-  const config = context.string("config");
-  const given = context.string("state-dir");
-  if (given !== undefined) return [path.resolve(cwd, given)];
-  if (config !== undefined) {
-    return [(await loadSetup(config, { cwd, env })).stateDir];
-  }
-  const root = stateRoot(env);
-  const names = await readdir(root).catch(() => []);
-  return names.sort().map((name) => path.join(root, name));
-}
-
-// For a command that reads one journal.
-async function stateDir(context: CommandContext): Promise<string> {
-  const dirs = await stateDirs(context);
-  const [first] = dirs;
-  if (first === undefined) {
-    throw new GauntletError(
-      "not-found",
-      "no gateway has written a journal yet",
-    );
-  }
-  if (dirs.length > 1) {
-    throw usage(
-      `there is more than one journal. Name one with --state-dir:\n${dirs.join("\n")}`,
-    );
-  }
-  await stat(first).catch(() => {
-    throw new GauntletError("not-found", `${first} does not exist`);
-  });
-  return first;
-}
-
-async function waiting(
-  context: CommandContext,
-): Promise<readonly PendingApproval[]> {
-  const asker = { clock: context.clock, logger: loggerOf(context) };
-  const found: PendingApproval[] = [];
-  for (const dir of await stateDirs(context)) {
-    found.push(...(await listPending(dir, asker)));
-  }
-  return found;
-}
-
-function printCall(context: CommandContext, call: PendingApproval): void {
-  const { args, exact, expiresAt } = call;
-  const seconds = Math.max(
-    0,
-    Math.round((expiresAt - context.clock.now()) / 1000),
-  );
-  const rows = [
-    ["id", call.id],
-    ["runs", `${call.server}/${call.tool}`],
-    ["for", `${call.principal}, session ${call.session}`],
-    ["because", call.reason],
-    ["expires", `in ${seconds} s`],
-  ];
-  for (const [name = "", text = ""] of rows) {
-    context.stdout(`${name.padEnd(8)} ${printable(text)}\n`);
-  }
-  const shown =
-    args === undefined
-      ? "not in the journal"
-      : printableJson(JSON.stringify(args, null, 2));
-  context.stdout(`with     ${shown.replaceAll("\n", "\n         ")}\n`);
-  if (!exact) {
-    context.stdout("         Secrets were taken out of these arguments\n");
-  }
-}
-
-const pending: Command = {
-  path: ["guard", "pending"],
-  summary: "list the calls that wait for a person",
-  flags: [CONFIG_FLAG, STATE_FLAG, LEVEL_FLAG, JSON_FLAG],
-  async run(context) {
-    const calls = (await waiting(context)).filter(
-      (call) => call.state === "pending",
-    );
-    if (context.boolean("json")) {
-      printJson(context, { pending: calls });
-      return EXIT.ok;
-    }
-    if (calls.length === 0) context.stdout("nothing waits\n");
-    for (const [index, call] of calls.entries()) {
-      if (index > 0) context.stdout("\n");
-      printCall(context, call);
-    }
-    return EXIT.ok;
-  },
-};
-
-function decide(word: "approve" | "deny"): Command {
-  const granted = word === "approve";
-  return {
-    path: ["guard", word],
-    summary: granted
-      ? "let one waiting call run, once"
-      : "refuse one waiting call",
-    ...(granted
-      ? {
-          detail:
-            "Shows what will run, and approves it with --yes. The approval holds for this\nserver, tool, arguments, and policy, one time, until it expires.",
-        }
-      : {}),
-    positionals: [
-      { name: "id", describe: "from guard pending", required: true },
-    ],
-    flags: [
-      CONFIG_FLAG,
-      STATE_FLAG,
-      LEVEL_FLAG,
-      ...(granted
-        ? [
-            {
-              name: "yes",
-              type: "boolean",
-              describe: "approve it",
-            } as const,
-          ]
-        : []),
-    ],
-    async run(context) {
-      const [id = ""] = context.positionals;
-      const call = (await waiting(context)).find((item) => item.id === id);
-      if (call?.state !== "pending") {
-        throw new GauntletError(
-          "not-found",
-          call
-            ? `${id} was decided already: ${call.state}`
-            : `nothing waits with the id ${id}`,
-        );
-      }
-      printCall(context, call);
-      if (granted && !context.boolean("yes")) {
-        context.stderr(
-          "Nothing was approved. Read the lines above, and run it again with --yes\n",
-        );
-        return EXIT.failed;
-      }
-      const { env, clock } = context;
-      const by = env.USER ?? env.USERNAME ?? "unknown";
-      const logger = loggerOf(context);
-      await decidePending(call, granted, by, { clock, logger });
-      context.stdout(granted ? "approved\n" : "denied\n");
-      return EXIT.ok;
-    },
-  };
-}
-
-const SINCE_FLAG: Flag = {
-  name: "since",
-  type: "string",
-  value: "<duration>",
-  describe: "only the last 1h, 7d, and so on",
-};
-
-async function records(context: CommandContext) {
-  const since = context.string("since");
-  return readState(await stateDir(context), {
-    clock: context.clock,
-    logger: loggerOf(context),
-    ...(since === undefined
-      ? {}
-      : { since: context.clock.now() - decode(d.duration, since) }),
-  });
-}
-
-const stats: Command = {
-  path: ["guard", "stats"],
-  summary: "count what the journal says about the calls",
-  flags: [CONFIG_FLAG, STATE_FLAG, SINCE_FLAG, LEVEL_FLAG, JSON_FLAG],
-  async run(context) {
-    const found = await collectStats(await records(context));
-    if (context.boolean("json")) printJson(context, found);
-    else context.stdout(formatStats(found));
-    return EXIT.ok;
-  },
-};
-
-function formatStats(found: GuardStats): string {
-  const { from, to, tools, reasons } = found;
-  if (from === undefined || to === undefined) return "no calls\n";
-  const day = (ms: number): string => new Date(ms).toISOString();
-  const ms = (value: number | undefined): string =>
-    value === undefined ? "-" : value.toFixed(value < 10 ? 1 : 0);
-  const rows = tools.map((tool) => [
-    printable(tool.server === "" ? tool.tool : `${tool.server}/${tool.tool}`),
-    ...[
-      tool.calls,
-      tool.forwarded,
-      tool.refused,
-      tool.held,
-      tool.wouldStop,
-      tool.failed,
-      tool.toolErrors,
-      tool.secrets,
-      tool.cut,
-    ].map(String),
-    ms(tool.p50Ms),
-    ms(tool.p99Ms),
-  ]);
-  const head =
-    "tool calls ran refused held would-stop failed tool-errors secrets cut p50-ms p99-ms";
-  const lines = [
-    `${day(from)} to ${day(to)}, ${found.sessions} sessions`,
-    "",
-    ...table([head.split(" "), ...rows]),
-  ];
-  if (reasons.length > 0) {
-    lines.push(
-      "",
-      ...table([
-        ["stopped-by", "rule", "calls"],
-        ...reasons.map((item) => [
-          item.stage,
-          printable(item.rule === "" ? "-" : item.rule),
-          String(item.count),
-        ]),
-      ]),
-    );
-  }
-  if (found.tripped > 0) {
-    lines.push("", `${found.tripped} sessions sent a planted secret`);
-  }
-  if (found.unfinished > 0) {
-    lines.push("", `${found.unfinished} calls went out and have no end`);
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-// The first column to the left, and numbers to the right.
-function table(rows: readonly (readonly string[])[]): string[] {
-  const widths = (rows[0] ?? []).map((_, column) =>
-    Math.max(...rows.map((row) => row[column]?.length ?? 0)),
-  );
-  return rows.map((row) =>
-    row
-      .map((text, column) => {
-        const width = widths[column] ?? 0;
-        const number = /^[\d.-]+$/.test(rows[1]?.[column] ?? "");
-        return number ? text.padStart(width) : text.padEnd(width);
-      })
-      .join("  ")
-      .trimEnd(),
-  );
-}
-
-const learn: Command = {
-  path: ["guard", "learn"],
-  summary: "draft a policy from the calls in the journal",
-  detail:
-    "The draft lets through what was seen and denies the rest. Read it before it is\nused: an attack that is in the journal is in the draft.",
-  flags: [
-    CONFIG_FLAG,
-    STATE_FLAG,
-    SINCE_FLAG,
-    LEVEL_FLAG,
-    {
-      name: "out",
-      type: "string",
-      value: "<file>",
-      describe: "write it to a new file, and not to stdout",
-    },
-  ],
-  async run(context) {
-    const draft = await learnPolicy(await records(context));
-    const out = context.string("out");
-    if (out === undefined) context.stdout(draft.text);
-    else await writeNew(path.resolve(context.cwd, out), draft.text);
-    context.stderr(
-      `a draft from ${draft.calls} calls. Read it before you use it\n`,
-    );
-    if (draft.uncovered > 0) {
-      context.stderr(`${draft.uncovered} of the calls are denied by it\n`);
-    }
-    return EXIT.ok;
-  },
-};
-
-async function writeNew(file: string, text: string): Promise<void> {
-  try {
-    await writeFile(file, text, { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    throw usage(`cannot make ${file}: ${messageOf(error)}`);
-  }
-}
-
 const BACKUP = ".before-gauntlet";
 const MAX_CLIENT_CONFIG = 16 * 1024 * 1024;
 
@@ -889,10 +566,6 @@ const doctor: Command = {
   },
 };
 
-function printJson(context: CommandContext, value: unknown): void {
-  context.stdout(`${printableJson(JSON.stringify(value, null, 2))}\n`);
-}
-
 export const commands: readonly Command[] = [
   guard,
   http,
@@ -901,6 +574,7 @@ export const commands: readonly Command[] = [
   pending,
   decide("approve"),
   decide("deny"),
+  unlock,
   stats,
   learn,
   wrap,

@@ -77,7 +77,7 @@ export class FakeServer {
       .map((message) => message.params as JsonObject);
   }
 
-  readonly fetch: HttpFetch = async (_url, { method, body }) => {
+  fetch: HttpFetch = async (_url, { method, body }) => {
     if (method !== "POST") return new Response(null, { status: 200 });
     const text = String(body);
     this.bodies.push(text);

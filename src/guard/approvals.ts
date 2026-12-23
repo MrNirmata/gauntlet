@@ -2,43 +2,39 @@ import { type Deferred, deferred } from "../base/async.ts";
 import type { Clock } from "../base/clock.ts";
 import { GauntletError, isGauntletError } from "../base/errors.ts";
 import type { IdSource } from "../base/ids.ts";
-import { digest, type JsonObject } from "../base/json.ts";
+import { digest } from "../base/json.ts";
 import type { JournalRecord } from "../journal/index.ts";
 import { type ApprovalRecords, type Ledger, requestedOf } from "./ledger.ts";
+import type { Sent } from "./sent.ts";
+import type { SentParts } from "./types.ts";
 
-export type ApprovalSubject = {
+// An approval is for what the person saw, and for nothing that changed since.
+// So all of this but the session is bound by it.
+export type ApprovalDetails = {
   readonly server: string;
   readonly tool: string;
-  // The digest of the tool definition, the policy, and the principal are part
-  // of it: an approval is for what the person saw, and for nothing that
-  // changed since.
   readonly definition: string;
-  readonly args: JsonObject;
+  readonly sent: Sent;
   readonly policy: string;
   readonly principal: string;
-};
-
-export type ApprovalDetails = {
-  readonly subject: ApprovalSubject;
-  readonly session: string;
   readonly reason: string;
-  // What the journal may hold.
-  readonly safeArgs: JsonObject | undefined;
-  readonly holdsSecret: boolean;
+  readonly session: string;
 };
 
 export type ApprovalState = "pending" | "granted" | "denied" | "used";
 
 // For the person who decides.
-export type ApprovalView = {
+export type ApprovalView = SentParts & {
   readonly id: string;
   readonly state: ApprovalState;
   readonly session: string;
   readonly principal: string;
   readonly server: string;
   readonly tool: string;
-  readonly args: JsonObject | undefined;
-  // False when secrets were taken out, since only the journal was left.
+  // Digests.
+  readonly definition?: string;
+  readonly policy?: string;
+  // False when a part is withheld, since only the journal was left.
   readonly exact: boolean;
   readonly reason: string;
   readonly expiresAt: number;
@@ -94,7 +90,8 @@ export class Approvals {
     waitMs: number,
     signal: AbortSignal,
   ): Promise<ApprovalOutcome> {
-    const binding = digest(details.subject);
+    const { session: _any, sent, ...rest } = details;
+    const binding = digest({ ...rest, call: sent.params });
     const until = this.#clock.monotonic() + waitMs;
     for (;;) {
       const entry = this.#find(binding) ?? (await this.#open(binding, details));
@@ -178,9 +175,8 @@ export class Approvals {
         this.#entries.set(rest.id, {
           view: {
             ...rest,
-            args: rest.args,
             state: "pending",
-            exact: false,
+            exact: rest.withheld === undefined,
             expiresAt,
           },
           binding,
@@ -214,20 +210,16 @@ export class Approvals {
         `${MAX_APPROVALS} approvals are open already`,
       );
     }
-    const { subject, session, reason, safeArgs, holdsSecret } = details;
+    const { sent, ...about } = details;
     const id = this.#ids("apr");
     const expiresAt = this.#clock.now() + this.#expiresMs;
     const entry: Entry = {
       view: {
         id,
+        ...about,
+        ...sent.shown,
         state: "pending",
-        session,
-        principal: subject.principal,
-        server: subject.server,
-        tool: subject.tool,
-        args: subject.args,
         exact: true,
-        reason,
         expiresAt,
       },
       binding,
@@ -236,14 +228,9 @@ export class Approvals {
     this.#entries.set(id, entry);
     const data: ApprovalRecords["requested"] = {
       id,
-      ...(holdsSecret ? {} : { binding }),
-      session,
-      principal: subject.principal,
-      server: subject.server,
-      tool: subject.tool,
-      ...(safeArgs ? { args: safeArgs } : {}),
-      policy: subject.policy,
-      reason,
+      ...(sent.holdsSecret ? {} : { binding }),
+      ...about,
+      ...sent.safe,
       expiresAt,
     };
     try {

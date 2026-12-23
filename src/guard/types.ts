@@ -70,6 +70,28 @@ export type Charges = {
   readonly budgets: readonly BudgetCharge[];
 };
 
+// A part of a call that is not written down, by what can be said of it. No
+// digest when the part holds a secret that could be guessed from it.
+export type Withheld = {
+  readonly bytes: number;
+  readonly sha256?: string;
+};
+
+// What a call takes to the server beside its name. withheld names each part
+// that is not here.
+export type SentParts = {
+  readonly args?: JsonObject;
+  // What the client answers to a server that asked for input, and the state
+  // that the server wants back.
+  readonly inputResponses?: JsonObject;
+  readonly requestState?: string;
+  readonly withheld?: {
+    readonly arguments?: Withheld;
+    readonly inputResponses?: Withheld;
+    readonly requestState?: Withheld;
+  };
+};
+
 // Journal records. The stream is guard:<session>, and the type of the record
 // is the name of the field here.
 export type GuardRecords = {
@@ -91,6 +113,8 @@ export type GuardRecords = {
     readonly tainted: boolean;
     // Without secrets. Absent when the configuration leaves arguments out.
     readonly args?: JsonObject;
+    readonly inputResponses?: JsonObject;
+    readonly withheld?: SentParts["withheld"];
     readonly argsDigest: string;
     readonly policy: string;
     readonly decision: Effect;
@@ -118,8 +142,11 @@ export type GuardRecords = {
     readonly secrets: number;
     readonly untrusted: boolean;
   };
-  // A canary was seen in an argument. Nothing in this session runs any more.
+  // A canary was seen in an argument. Nothing runs for the principal of this
+  // session any more.
   readonly tripped: { readonly call: string; readonly tool: string };
+  // A person let the principal go on.
+  readonly lifted: { readonly principal: string; readonly by: string };
 };
 
 export type GuardMode = "enforce" | "observe";

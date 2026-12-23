@@ -4,7 +4,6 @@ import { type IdSource, idSource } from "../base/ids.ts";
 import type { JsonObject } from "../base/json.ts";
 import type { Logger } from "../base/log.ts";
 import type { SpanExporter } from "../base/trace.ts";
-import type { JournalRecord } from "../journal/index.ts";
 import {
   compilePolicy,
   fileLoader,
@@ -17,16 +16,17 @@ import { Catalog, type CatalogTool } from "./catalog.ts";
 import type { GuardConfig, GuardSetup } from "./config.ts";
 import { clientFeature } from "./features.ts";
 import { createFleet, type FleetDeps } from "./fleet.ts";
-import { chargesOf, Ledger, readState } from "./ledger.ts";
-import { countsAcrossSessions, DAY, dayOf, LimitBook } from "./limits.ts";
-import { cleanOutbound, type OutboundKind } from "./outbound.ts";
+import { Ledger, readState } from "./ledger.ts";
+import { countsAcrossSessions, type LimitBook } from "./limits.ts";
+import { cleanOutbound, deliver, type OutboundKind } from "./outbound.ts";
 import { Passage } from "./passage.ts";
+import { chargedBefore, standingBefore } from "./past.ts";
 import { PinStore } from "./pins.ts";
 import { Pipeline } from "./pipeline.ts";
 import { ERROR, RpcFailure } from "./protocol.ts";
-import { UNTRUSTED_META } from "./response.ts";
 import { CanaryDetector } from "./secrets.ts";
 import { type Session, SessionStore } from "./session.ts";
+import { Standing } from "./standing.ts";
 import { createTelemetry, type Telemetry } from "./telemetry.ts";
 import type { Upstream } from "./upstream.ts";
 
@@ -106,22 +106,21 @@ export class Gateway {
       logger,
     });
     try {
-      const windows = fixed.flatMap((item) =>
-        item.kind === "limit" ? [item.limit.windowMs] : [],
+      const { stateDir } = setup;
+      const standing = await Standing.open(stateDir, () =>
+        standingBefore(stateDir, { clock, logger }),
       );
-      const now = clock.now();
-      const since = Math.min(dayOf(now) * DAY, now - Math.max(0, ...windows));
-      const past = new Past(new LimitBook(clock));
-      for await (const record of ledger.read(await ledger.since(since))) {
-        past.take(record);
-      }
-      if (alone) {
-        const others = readState(setup.stateDir, { clock, logger, since });
-        for await (const record of others) {
-          if (record.slot !== ledger.slot) past.take(record);
-        }
-      }
-      const gateway = new Gateway(options, policy, pins, ledger, past);
+      const limits = await chargedBefore(ledger, policy, {
+        ...{ stateDir, alone, clock, logger },
+      });
+      const gateway = new Gateway(
+        options,
+        policy,
+        pins,
+        ledger,
+        limits,
+        standing,
+      );
       const expires = clock.now() - setup.config.approvals.expires;
       await gateway.approvals.restore(ledger.read(await ledger.since(expires)));
       return gateway;
@@ -136,7 +135,8 @@ export class Gateway {
     policy: Policy,
     pins: PinStore,
     ledger: Ledger,
-    past: Past,
+    limits: LimitBook,
+    standing: Standing,
   ) {
     const { setup, clock, logger } = options;
     const { config } = setup;
@@ -148,8 +148,15 @@ export class Gateway {
     this.logger = logger;
     this.ids = idSource(clock);
     this.telemetry = createTelemetry(clock, options.exporter);
-    this.sessions = new SessionStore(past, (count) =>
-      this.telemetry.sessions.set(count),
+    this.sessions = new SessionStore(
+      {
+        standing,
+        clock,
+        logger,
+        observing: config.mode === "observe",
+        sync: config.journal.sync === "always",
+      },
+      (count) => this.telemetry.sessions.set(count),
     );
     this.#canaries = new CanaryDetector(config.canaries);
     this.approvals = new Approvals({
@@ -189,21 +196,22 @@ export class Gateway {
         for (const listener of this.#listeners) listener();
       },
     });
-    this.pipeline = new Pipeline({
+    const deps = {
       config,
       policy,
       catalog: this.catalog,
       upstreams: this.upstreams,
       ledger,
-      limits: past.limits,
+      limits,
       approvals: this.approvals,
       canaries: this.#canaries,
       telemetry: this.telemetry,
       clock,
       logger,
       ids: this.ids,
-    });
-    this.passage = new Passage(config, this.upstreams, this.pipeline);
+    };
+    this.pipeline = new Pipeline(deps);
+    this.passage = new Passage(deps);
   }
 
   // What a client is shown: the tools it could call. In observe mode that is
@@ -291,65 +299,31 @@ export class Gateway {
     }
     // As a kind of message it has the name of its method.
     const clean = cleanOutbound(method as OutboundKind, params, rules).value;
-    const answer = await session.ask(method, {
-      ...clean,
-      _meta: { [UNTRUSTED_META]: true },
-    });
-    this.#checkAnswer(session, answer);
+    const shown = deliver(session, method as OutboundKind, clean).value;
+    const answer = await session.ask(method, shown);
+    await this.#checkAnswer(session, method, answer);
     return answer;
   }
 
   // What a client gives back to a server is on its way out like an argument.
-  #checkAnswer(session: Session, answer: JsonObject): void {
-    if (!this.#canaries.find(answer)) return;
-    session.tripped = this.config.mode === "enforce";
-    this.telemetry.trips.add(1);
-    this.logger.error("a planted secret was in an answer to a server", {
-      session: session.id,
-    });
+  async #checkAnswer(
+    session: Session,
+    method: string,
+    answer: JsonObject,
+  ): Promise<void> {
+    if (this.#canaries.find(answer)) {
+      session.trip();
+      this.telemetry.trips.add(1);
+      this.logger.error("a planted secret was in an answer to a server", {
+        session: session.id,
+      });
+      const data = { call: "", tool: method };
+      await this.ledger
+        .write([{ session: session.id, type: "tripped", data }])
+        .catch(() => {});
+    }
     if (session.tripped) {
       throw new RpcFailure(ERROR.refused, "Refused by the gateway");
     }
-  }
-}
-
-const MAX_PAST_SESSIONS = 100_000;
-
-// What the journal says about the calls before this process.
-class Past {
-  readonly tainted = new Set<string>();
-  readonly tripped = new Set<string>();
-  readonly limits: LimitBook;
-  readonly #charged = new Map<
-    string,
-    { readonly charges: ReturnType<typeof chargesOf>; readonly at: number }
-  >();
-
-  constructor(limits: LimitBook) {
-    this.limits = limits;
-  }
-
-  take(record: JournalRecord): void {
-    if (!record.stream.startsWith("guard:")) return;
-    const session = record.stream.slice("guard:".length);
-    const data = record.data as JsonObject;
-    const call = String(data.call);
-    if (record.type === "tripped") this.#remember(this.tripped, session);
-    if (record.type === "call" && data.action === "forwarded") {
-      const charges = chargesOf(record);
-      this.limits.restore(charges, record.ts);
-      this.#charged.set(call, { charges, at: record.ts });
-    }
-    if (record.type !== "outcome") return;
-    if (data.untrusted === true) this.#remember(this.tainted, session);
-    const charged = this.#charged.get(call);
-    if (charged && data.ran === "no") {
-      this.limits.refund(charged.charges, charged.at);
-    }
-    this.#charged.delete(call);
-  }
-
-  #remember(set: Set<string>, session: string): void {
-    if (set.size < MAX_PAST_SESSIONS) set.add(session);
   }
 }

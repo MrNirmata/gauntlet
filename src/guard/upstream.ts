@@ -14,6 +14,7 @@ import { type Connection, connect } from "./connect.ts";
 import { type HttpFetch, SESSION_ENDED } from "./http-client.ts";
 import type { RequestOptions } from "./peer.ts";
 import type { StopWaits } from "./process.ts";
+import { ServerFailure } from "./protocol.ts";
 
 export type UpstreamState =
   | "idle"
@@ -97,7 +98,8 @@ export class Upstream {
     if (wait <= 0) return;
     throw new GauntletError(
       "unavailable",
-      `${this.name} failed ${this.#failures} times in a row (${this.#lastFailure}). The next attempt is in ${Math.ceil(wait / 1000)} s`,
+      // Not why: that can be a text of the server.
+      `${this.name} failed ${this.#failures} times in a row. The next attempt is in ${Math.ceil(wait / 1000)} s`,
     );
   }
 
@@ -149,7 +151,7 @@ export class Upstream {
       } catch (error) {
         if (isGauntletError(error, "timeout")) this.#examine(connection);
         // An error the server sent is an answer all the same.
-        if (!isGauntletError(error)) this.#answered(connection);
+        if (error instanceof ServerFailure) this.#answered(connection);
         if ("url" in this.#options.config) this.#unreached(connection, error);
         throw error;
       }

@@ -5,7 +5,7 @@ import { parseTraceparent } from "../base/trace.ts";
 import type { CatalogTool } from "./catalog.ts";
 import { clientFeature } from "./features.ts";
 import type { Gateway } from "./gateway.ts";
-import { cleanOutbound } from "./outbound.ts";
+import { cleanOutbound, deliver } from "./outbound.ts";
 import { isListMethod } from "./passage.ts";
 import {
   ERROR,
@@ -22,8 +22,10 @@ import {
   type RpcError,
   RpcFailure,
   readId,
+  ServerFailure,
   toRpcError,
 } from "./protocol.ts";
+import type { Retry } from "./sent.ts";
 import type { Session } from "./session.ts";
 
 export type FrontOptions = {
@@ -165,11 +167,18 @@ export class Front {
   // The text can be the server's, whatever way the error took here. data is
   // never the server's: it is dropped where a message is read.
   #shown(error: unknown): RpcError {
-    const { results } = this.#options.gateway.config;
-    const rules = { ...results, patterns: [] };
+    const { gateway, session } = this.#options;
+    const rules = { ...gateway.config.results, patterns: [] };
     const { message, ...rest } = toRpcError(error);
     const { value } = cleanOutbound("error", { message }, rules);
-    return { ...rest, message: String(value.message) };
+    const clean = { ...rest, message: String(value.message) };
+    if (!(error instanceof ServerFailure)) return clean;
+    try {
+      const { data } = deliver(session, "error", value).value;
+      return data === undefined ? clean : { ...clean, data };
+    } catch (failure) {
+      return toRpcError(failure);
+    }
   }
 
   async #dispatch(request: Request): Promise<JsonObject> {
@@ -277,7 +286,7 @@ export class Front {
       const retry = retryOf(params, era);
       return passage.prompt(session, params, { signal, retry });
     }
-    if (isListMethod(method)) return passage.list(method);
+    if (isListMethod(method)) return passage.list(session, method);
     throw new RpcFailure(
       ERROR.methodNotFound,
       `Method not found: ${method.slice(0, 64)}`,
@@ -298,10 +307,13 @@ export class Front {
       }
     }
     const next = from + PAGE;
-    return {
+    const page = {
       tools: tools.slice(from, next).map((tool) => shownTo(era, tool)),
       ...(next < tools.length ? { nextCursor: `${next}.${list}` } : {}),
     };
+    // Observing shows tools that nobody approved.
+    const vouched = tools.every((tool) => tool.pin === "approved");
+    return deliver(this.#options.session, "tools/list", page, vouched).value;
   }
 
   async #call(
@@ -423,7 +435,7 @@ export class Front {
 
 // What a client sends along when it makes a request again with what the
 // server asked for.
-function retryOf(params: JsonObject, era: Era): JsonObject {
+function retryOf(params: JsonObject, era: Era): Retry {
   if (era === "legacy") return {};
   const { inputResponses, requestState } = params;
   return {

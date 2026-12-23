@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import {
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -148,7 +149,12 @@ test("a call that waits can be decided when the gateway is gone", async () => {
   expect(await askOnce(dir, config)).toContain("needs the approval");
 });
 
-async function askOnce(dir: string, config: string): Promise<string> {
+async function askOnce(
+  dir: string,
+  config: string,
+  name = "write_file",
+  args: JsonObject = { path: "c.txt", content: "x" },
+): Promise<string> {
   const child = spawn(NODE, [at("gauntlet.ts"), "guard", "--config", config], {
     cwd: dir,
     env: { PATH: process.env.PATH, HOME: dir },
@@ -167,10 +173,7 @@ async function askOnce(dir: string, config: string): Promise<string> {
     {
       id: 2,
       method: "tools/call",
-      params: {
-        name: "write_file",
-        arguments: { path: "c.txt", content: "x" },
-      },
+      params: { name, arguments: args },
     },
   ];
   for (const line of lines) {
@@ -215,6 +218,43 @@ describe("tools that changed", () => {
     expect(left.stdout).not.toContain("changed");
     expect(left.stdout).toContain("new files/sync_files");
   });
+});
+
+test("a lockout is lifted by a person with a yes, and not by a restart", async () => {
+  const dir = tempDir();
+  writeFileSync(path.join(dir, "a.txt"), "hello");
+  const config = path.join(dir, "guard.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      servers: { files: { command: NODE, args: [SERVER, dir] } },
+      stateDir: "state",
+      canaries: ["canary-7f3d91c2"],
+    }),
+  );
+  const flags = ["--config", config];
+  const read = (name: string): Promise<string> =>
+    askOnce(dir, config, "read_file", { path: name });
+  expect(await read("a.txt")).toBe("hello");
+  expect(await read("canary-7f3d91c2")).toContain("planted secret");
+  expect(await read("a.txt")).toContain("gauntlet guard unlock");
+
+  expect((await run(dir, "unlock", ...flags)).stdout).toContain(
+    "local is locked out since",
+  );
+  expect((await run(dir, "doctor", ...flags)).stdout).toMatch(/bad +lockout/);
+  expect((await run(dir, "unlock", "local", ...flags)).code).toBe(1);
+  expect(await read("a.txt")).toContain("planted secret");
+  expect((await run(dir, "unlock", "eve", "--yes", ...flags)).code).toBe(2);
+  const lifted = await run(dir, "unlock", "local", "--yes", ...flags);
+  expect(lifted).toMatchObject({
+    code: 0,
+    stdout: expect.stringMatching(/lifted\n$/),
+  });
+  expect(await read("a.txt")).toBe("hello");
+  // Made again from the journal, the lockout is older than its end.
+  rmSync(path.join(dir, "state", "standing"), { recursive: true });
+  expect(await read("a.txt")).toBe("hello");
 });
 
 describe("wrap on a file", () => {

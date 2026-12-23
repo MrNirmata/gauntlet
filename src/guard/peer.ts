@@ -6,7 +6,7 @@ import {
   ERROR,
   type Message,
   type RequestId,
-  RpcFailure,
+  ServerFailure,
   toRpcError,
 } from "./protocol.ts";
 
@@ -149,7 +149,7 @@ export class Peer {
         return;
       case "error": {
         const { error } = message;
-        const failure = new RpcFailure(error.code, error.message);
+        const failure = new ServerFailure(error.code, error.message);
         if (message.id !== null) {
           this.#waiting.get(message.id)?.settle(failure);
           return;

@@ -20,7 +20,7 @@ import type { Logger } from "../base/log.ts";
 import { METRICS_CONTENT_TYPE } from "../base/metrics.ts";
 import { Approvals, type ApprovalView } from "./approvals.ts";
 import type { Gateway } from "./gateway.ts";
-import { Ledger, slotsOf } from "./ledger.ts";
+import { Ledger, sentParts, slotsOf } from "./ledger.ts";
 
 // How another process of the same user asks a running gateway: which calls
 // wait, and what a person decided about them. A socket in a directory that
@@ -113,7 +113,7 @@ async function handle(
       response.end(gateway.telemetry.registry.expose());
       return;
     case "GET /pending":
-      send(response, 200, { pending: gateway.approvals.list().map(asJson) });
+      send(response, 200, { pending: [...gateway.approvals.list()] });
       return;
     case "GET /status":
       send(response, 200, {
@@ -144,7 +144,7 @@ async function handle(
           by,
         },
       );
-      send(response, 200, { approval: asJson(view) });
+      send(response, 200, { approval: view });
       return;
     }
     default:
@@ -158,18 +158,11 @@ const decision = d.object({
   by: d.string({ max: 256 }),
 });
 
-function asJson(view: ApprovalView): JsonObject {
-  const { args, ...rest } = view;
-  return args === undefined ? rest : { ...rest, args };
-}
-
 function send(response: ServerResponse, status: number, body: Json): void {
   if (response.headersSent) return;
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(body));
 }
-
-const anyJson = { expects: "JSON", read: (value: unknown) => value as Json };
 
 const views = d.object({
   pending: d.array(
@@ -180,7 +173,9 @@ const views = d.object({
       principal: d.string(),
       server: d.string(),
       tool: d.string(),
-      args: d.optional(d.record(anyJson)),
+      ...sentParts,
+      definition: d.optional(d.string()),
+      policy: d.optional(d.string()),
       exact: d.boolean,
       reason: d.string(),
       expiresAt: d.number(),
@@ -207,7 +202,7 @@ export async function listPending(
     if (reply) {
       const { pending } = decode(views, reply);
       for (const view of pending) {
-        found.push({ ...view, args: view.args, slot, running: true });
+        found.push({ ...view, slot, running: true });
       }
       continue;
     }
@@ -230,7 +225,7 @@ export async function decidePending(
   const ledger = await Ledger.at(slot, asker);
   try {
     const approvals = approvalsOf(ledger, asker.clock);
-    await approvals.restore(ledger.read(1));
+    await approvals.restore(ledger.read(ledger.firstSeq));
     await approvals.decide(id, granted, by);
   } finally {
     await ledger.close();
@@ -254,7 +249,7 @@ async function fromJournal(
   }
   try {
     const approvals = approvalsOf(ledger, asker.clock);
-    await approvals.restore(ledger.read(1));
+    await approvals.restore(ledger.read(ledger.firstSeq));
     return approvals.list();
   } finally {
     await ledger.close();

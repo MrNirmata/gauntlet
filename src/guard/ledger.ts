@@ -14,7 +14,7 @@ import {
   STREAMS,
   type SyncPolicy,
 } from "../journal/index.ts";
-import type { Charges, GuardRecords } from "./types.ts";
+import type { Charges, GuardRecords, SentParts } from "./types.ts";
 
 // One gateway writes one journal, and a client starts a gateway for every
 // window it has open. So the state directory has numbered slots, and each
@@ -22,9 +22,9 @@ import type { Charges, GuardRecords } from "./types.ts";
 const MAX_SLOTS = 32;
 
 export type ApprovalRecords = {
-  readonly requested: {
+  readonly requested: Omit<SentParts, "requestState"> & {
     readonly id: string;
-    // What the approval is for. Absent when the arguments hold a secret:
+    // What the approval is for. Absent when the call holds a secret:
     // nothing that depends on it is written, and the approval ends with the
     // process.
     readonly binding?: string;
@@ -32,7 +32,7 @@ export type ApprovalRecords = {
     readonly principal: string;
     readonly server: string;
     readonly tool: string;
-    readonly args?: JsonObject;
+    readonly definition: string;
     readonly policy: string;
     readonly reason: string;
     readonly expiresAt: number;
@@ -60,13 +60,16 @@ const MAX_UNWRITTEN = 10_000;
 
 export class Ledger {
   readonly slot: string;
+  // Of the first record that is here. Over 1 when the start is archived.
+  readonly firstSeq: number;
   readonly #journal: Journal;
   readonly #logger: Logger;
   #broken: string | undefined;
   readonly #writing = new Set<Promise<unknown>>();
 
-  constructor(slot: string, journal: Journal, logger: Logger) {
+  constructor(slot: string, journal: Journal, logger: Logger, firstSeq = 1) {
     this.slot = slot;
+    this.firstSeq = firstSeq;
     this.#journal = journal;
     this.#logger = logger;
   }
@@ -107,7 +110,7 @@ export class Ledger {
       logger,
       ...(readOnly ? { readOnly } : { sync }),
     });
-    return new Ledger(slot, withoutReport(journal), logger);
+    return new Ledger(slot, withoutReport(journal), logger, journal.firstSeq());
   }
 
   // Why nothing can be written any more.
@@ -158,14 +161,20 @@ export class Ledger {
     this.#writing.add(writing);
   }
 
-  read(from: number, stream?: string): AsyncIterable<JournalRecord> {
-    return this.#journal.read(
-      stream === undefined ? { from } : { from, stream },
-    );
+  read(
+    from: number,
+    stream?: string,
+    types?: readonly string[],
+  ): AsyncIterable<JournalRecord> {
+    return this.#journal.read({
+      from,
+      ...(stream === undefined ? {} : { stream }),
+      ...(types === undefined ? {} : { types }),
+    });
   }
 
   since(at: number): Promise<number> {
-    return firstSince(this.#journal, at);
+    return firstSince(this.#journal, this.firstSeq, at);
   }
 
   // When everything that was put off is written.
@@ -201,9 +210,13 @@ function withoutReport(journal: FileJournal): Journal {
 // the margin takes in what a small step moved.
 const MARGIN_MS = 60_000;
 
-async function firstSince(journal: Journal, at: number): Promise<number> {
+async function firstSince(
+  journal: Journal,
+  first: number,
+  at: number,
+): Promise<number> {
   const edge = at - MARGIN_MS;
-  let low = 1;
+  let low = first;
   let high = journal.head().seq + 1;
   while (low < high) {
     const middle = Math.floor((low + high) / 2);
@@ -242,6 +255,10 @@ export async function* readState(
     readonly logger: Logger;
     readonly since?: number;
     readonly stream?: string;
+    readonly types?: readonly string[];
+    // For a reader that has to see everything there ever was. It throws when
+    // the start is archived.
+    readonly whole?: boolean;
   },
 ): AsyncGenerator<JournalRecord & { readonly slot: string }> {
   for (const slot of await slotsOf(stateDir)) {
@@ -254,9 +271,10 @@ export async function* readState(
     );
     if (!ledger) continue;
     try {
-      const { since, stream } = options;
-      const from = since === undefined ? 1 : await ledger.since(since);
-      for await (const record of ledger.read(from, stream))
+      const { since, stream, types, whole = false } = options;
+      const start = whole ? 1 : ledger.firstSeq;
+      const from = since === undefined ? start : await ledger.since(since);
+      for await (const record of ledger.read(from, stream, types))
         yield { ...record, slot };
     } finally {
       await ledger.close();
@@ -295,6 +313,29 @@ export function chargesOf(record: JournalRecord): Charges {
   );
 }
 
+const object = d.record({
+  expects: "JSON",
+  read: (value: unknown) => value as Json,
+});
+const withheld = d.object({
+  bytes: d.number(),
+  sha256: d.optional(d.string()),
+});
+
+// What was sent, as a record or another process tells it.
+export const sentParts = {
+  args: d.optional(object),
+  inputResponses: d.optional(object),
+  requestState: d.optional(d.string()),
+  withheld: d.optional(
+    d.object({
+      arguments: d.optional(withheld),
+      inputResponses: d.optional(withheld),
+      requestState: d.optional(withheld),
+    }),
+  ),
+} as const;
+
 const requested = d.object({
   id: d.string(),
   binding: d.optional(d.string()),
@@ -302,7 +343,8 @@ const requested = d.object({
   principal: d.string(),
   server: d.string(),
   tool: d.string(),
-  args: d.optional(d.record({ expects: "", read: (value) => value as Json })),
+  ...sentParts,
+  definition: d.optional(d.string()),
   policy: d.string(),
   reason: d.string(),
   expiresAt: d.number(),

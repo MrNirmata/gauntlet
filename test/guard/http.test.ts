@@ -178,9 +178,10 @@ describe("sessions", () => {
       .split("\n")
       .filter((line) => line.startsWith("data: "))
       .map((line) => JSON.parse(line.slice(6)));
+    const _meta = { "gauntlet/untrusted": true };
     expect(events.map((event) => event.params ?? event.id)).toEqual([
-      { progress: 1, progressToken: "mine" },
-      { progress: 2, progressToken: "mine" },
+      { progress: 1, progressToken: "mine", _meta },
+      { progress: 2, progressToken: "mine", _meta },
       1,
     ]);
   });

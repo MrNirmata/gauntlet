@@ -9,7 +9,9 @@ import {
   cleanMessage,
   cleanToolResult,
   type ResultRules,
+  UNTRUSTED_META,
 } from "./response.ts";
+import type { Session } from "./session.ts";
 
 // Everything a server can say that a client gets to see, by kind. Nothing a
 // server wrote goes to a client on another way. Each kind is built from the
@@ -75,6 +77,50 @@ export const OUTBOUND_KINDS: readonly OutboundKind[] = [
   "progress",
   "error",
 ];
+
+// Whose words are in a message. "server": a third party's, whatever anyone
+// says. "vouched": the same, unless the tool is configured as trusted, or, for
+// definitions, the lock file has every one of them. "gateway": nothing of the
+// server is left in it.
+const SOURCES: Readonly<
+  Record<OutboundKind, "server" | "vouched" | "gateway">
+> = {
+  "tools/list": "vouched",
+  "resources/list": "server",
+  "resources/templates/list": "server",
+  "prompts/list": "server",
+  "resources/read": "server",
+  "prompts/get": "server",
+  input_required: "vouched",
+  "elicitation/create": "server",
+  "sampling/createMessage": "server",
+  "roots/list": "gateway",
+  "tools/call": "vouched",
+  progress: "vouched",
+  error: "vouched",
+};
+
+// The last step before the client. The session counts as tainted before it has
+// the text, and the text says that it is not trusted.
+export function deliver(
+  session: Session,
+  kind: OutboundKind,
+  value: JsonObject,
+  vouched = false,
+): { readonly value: JsonObject; readonly untrusted: boolean } {
+  const source = SOURCES[kind];
+  if (source === "gateway" || (source === "vouched" && vouched)) {
+    return { value, untrusted: false };
+  }
+  session.taint();
+  const mark = { [UNTRUSTED_META]: true };
+  // An error of the protocol has no _meta. What the server had in data is
+  // gone by now.
+  return {
+    value: { ...value, [kind === "error" ? "data" : "_meta"]: mark },
+    untrusted: true,
+  };
+}
 
 // Throws when the value is not what its kind says, or is over the limit.
 export function cleanOutbound(

@@ -124,6 +124,82 @@ describe("several servers", () => {
     expect([...one.calls, ...two.calls]).toEqual([]);
   });
 
+  describe("without prefixes", () => {
+    const config = { prefix: "never" };
+    const look = tool("look", {});
+
+    // Two gateways before, so that both servers have a pin for look.
+    async function bothPinned(dir: string): Promise<void> {
+      for (const name of ["one", "two"]) {
+        const servers = { [name]: serverWith(look, tool(`own-${name}`, {})) };
+        const { gateway } = await openGateway({ dir, servers, config });
+        await gateway.tools();
+        await gateway.close();
+      }
+    }
+
+    test("a name stays with the server that had it while that one is away", async () => {
+      const dir = tempDir();
+      await bothPinned(dir);
+      const one = serverWith(look, tool("own-one", {}));
+      const two = serverWith(tool("own-two", {}));
+      const { gateway } = await openGateway({
+        dir,
+        servers: { one, two },
+        config,
+      });
+      const client = new Client(gateway);
+      await client.start();
+      await names(client);
+      expect(textOf(await client.call("look"))).toBe("did look");
+
+      gateway.catalog.forget("one");
+      one.fetch = () => Promise.reject(new Error("gone"));
+      two.tools = [look, tool("own-two", {})];
+      await gateway.catalog.reload("two");
+      const taken = await client.call("look");
+      expect(taken.isError).toBe(true);
+      expect(two.calls).toEqual([]);
+      expect(await names(client)).toEqual(["own-two"]);
+      expect((await client.call("own-two")).isError).toBeUndefined();
+    });
+
+    test("a name in the lock file is taken before its server has answered", async () => {
+      const dir = tempDir();
+      await bothPinned(dir);
+      const one = serverWith();
+      one.fetch = () => Promise.reject(new Error("gone"));
+      const two = serverWith(look, tool("own-two", {}));
+      const { gateway } = await openGateway({
+        dir,
+        servers: { one, two },
+        config,
+      });
+      const client = new Client(gateway);
+      await client.start();
+      expect(await names(client)).toEqual(["own-two"]);
+      expect((await client.call("look")).isError).toBe(true);
+      expect(two.calls).toEqual([]);
+    });
+
+    test("nothing runs while a server that nobody knows has not answered", async () => {
+      const one = serverWith(look);
+      const { fetch } = one;
+      one.fetch = () => Promise.reject(new Error("gone"));
+      const two = serverWith(look, tool("own-two", {}));
+      const { gateway } = await openGateway({ servers: { one, two }, config });
+      const client = new Client(gateway);
+      await client.start();
+      expect(await names(client)).toEqual([]);
+      expect((await client.call("own-two")).isError).toBe(true);
+      expect(two.calls).toEqual([]);
+      one.fetch = fetch;
+      await gateway.catalog.reload("one");
+      expect(await names(client)).toEqual(["own-two"]);
+      expect((await client.call("own-two")).isError).toBeUndefined();
+    });
+  });
+
   test("leave out the one that is down and keep the others", async () => {
     const down = new FakeServer([], {
       initialize: () => ({ error: { code: 1, message: "no" } }),

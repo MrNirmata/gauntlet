@@ -1,8 +1,12 @@
 import { GauntletError } from "../base/errors.ts";
 import { digest, isRecord, type JsonObject } from "../base/json.ts";
 import type { GuardConfig } from "./config.ts";
-import { cleanOutbound } from "./outbound.ts";
-import type { CallOptions, Pipeline } from "./pipeline.ts";
+import { cleanOutbound, deliver } from "./outbound.ts";
+import {
+  type PassThroughDeps,
+  type PassThroughOptions,
+  passThrough,
+} from "./pass-through.ts";
 import { ERROR, RpcFailure } from "./protocol.ts";
 import type { ResultRules } from "./response.ts";
 import type { Session } from "./session.ts";
@@ -30,20 +34,16 @@ const SEPARATOR = "__";
 // Resources and prompts, which a switch lets through or not. There is no rule
 // of the policy for them.
 export class Passage {
+  readonly #deps: PassThroughDeps;
   readonly #config: GuardConfig;
   readonly #upstreams: ReadonlyMap<string, Upstream>;
-  readonly #pipeline: Pipeline;
   // Which server a resource was listed by.
   readonly #owners = new Map<string, string>();
 
-  constructor(
-    config: GuardConfig,
-    upstreams: ReadonlyMap<string, Upstream>,
-    pipeline: Pipeline,
-  ) {
-    this.#config = config;
-    this.#upstreams = upstreams;
-    this.#pipeline = pipeline;
+  constructor(deps: PassThroughDeps) {
+    this.#deps = deps;
+    this.#config = deps.config;
+    this.#upstreams = deps.upstreams;
   }
 
   // Observing blocks nothing, and the journal says that it would have.
@@ -57,7 +57,7 @@ export class Passage {
   }
 
   // All of them on one page. A list is bounded where it is read.
-  async list(method: ListMethod): Promise<JsonObject> {
+  async list(session: Session, method: ListMethod): Promise<JsonObject> {
     const { capability, field } = LISTS[method];
     this.#require(capability, method);
     const items: JsonObject[] = [];
@@ -80,15 +80,17 @@ export class Passage {
         `the servers list more than ${MAX_ITEMS} ${field}`,
       );
     }
-    return this.#config.mode === "observe"
-      ? { [field]: items }
-      : cleanOutbound(method, { [field]: items }, this.#rules).value;
+    const shown =
+      this.#config.mode === "observe"
+        ? { [field]: items }
+        : cleanOutbound(method, { [field]: items }, this.#rules).value;
+    return deliver(session, method, shown).value;
   }
 
   async read(
     session: Session,
     params: JsonObject,
-    options: CallOptions,
+    options: PassThroughOptions,
   ): Promise<JsonObject> {
     this.#require("resources", "resources/read");
     const { uri } = params;
@@ -103,19 +105,15 @@ export class Passage {
         "No server has listed this resource",
       );
     }
-    return this.#pipeline.passThrough(
-      session,
-      server,
-      "resources/read",
-      { uri },
-      options,
-    );
+    return passThrough(this.#deps, session, options, server, "resources/read", {
+      uri,
+    });
   }
 
   async prompt(
     session: Session,
     params: JsonObject,
-    options: CallOptions,
+    options: PassThroughOptions,
   ): Promise<JsonObject> {
     this.#require("prompts", "prompts/get");
     const { name, arguments: args } = params;
@@ -129,16 +127,10 @@ export class Passage {
       throw new RpcFailure(ERROR.invalidParams, "Unknown prompt");
     }
     const own = this.#several ? name.slice(at + SEPARATOR.length) : name;
-    return this.#pipeline.passThrough(
-      session,
-      server,
-      "prompts/get",
-      {
-        name: own,
-        ...(isRecord(args) ? { arguments: args as JsonObject } : {}),
-      },
-      options,
-    );
+    return passThrough(this.#deps, session, options, server, "prompts/get", {
+      name: own,
+      ...(isRecord(args) ? { arguments: args as JsonObject } : {}),
+    });
   }
 
   get #several(): boolean {

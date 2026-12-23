@@ -36,7 +36,7 @@ gauntlet guard approve apr_01magcydsn38fatpg1srfg
 gauntlet guard approve apr_01magcydsn38fatpg1srfg --yes
 ```
 
-Without `--yes`, `approve` shows exactly what would run, with control characters escaped, and exits 1. `gauntlet guard deny <id>` refuses it. The commands find the running gateway by themselves.
+Without `--yes`, `approve` shows what would run, with control characters escaped, and exits 1. `gauntlet guard deny <id>` refuses it. The commands find the running gateway by themselves.
 
 After some work, let the journal write a first policy:
 
@@ -57,12 +57,13 @@ A call takes these steps in this order. The first step that says no ends it.
 4. The arguments have to match the input schema. An argument the schema does not list is refused when the schema has `properties` and says nothing about others. So are the key `__proto__` at any depth, and two names in one object that differ only in case or in Unicode form, since some decoders take them for one.
 5. The tool gets an effect: from the configuration, else from its annotations, else `unknown`. An annotation is a claim of the server. A policy can tell the two apart with `labels.effect_source`.
 6. The policy decides: allow, deny, or ask. The language is in [policy-language.md](policy-language.md).
-7. On ask, the call waits for a person. After the yes, the policy is asked again and the tool is compared again, because the session may have read something in the meantime.
+7. On ask, the call waits for a person. After the yes, steps 3 to 6 are done again, because much can happen while a person thinks.
 8. Limits and budgets are charged.
 9. The call is written to the journal. If that fails, it does not run.
-10. The call goes to the server. What is sent is made from the parsed value, never from the bytes that arrived, so what was checked is what the server reads.
-11. The answer is checked: its output schema, secrets, characters that do not show, and size. A result is marked untrusted unless the tool is configured as trusted.
-12. The outcome is written to the journal.
+10. The checks are made once more, in the same turn in which the call goes out: the client is still there, the principal is not locked out, the tool is still pinned and its server is the one that was asked for its tools, and the policy decides as it did before. If one says no, the call is not sent, and what it was charged is given back.
+11. The call goes to the server. What is sent is made from the parsed value, never from the bytes that arrived, so what was checked is what the server reads.
+12. The answer is checked: its output schema, secrets, characters that do not show, and size. A result is marked untrusted unless the tool is configured as trusted.
+13. The outcome is written to the journal.
 
 A refused call is a tool result with `isError`, and its text starts with `gauntlet:`. A call that was sent and got no usable answer says that it may have run.
 
@@ -76,11 +77,17 @@ A policy with a budget, or with a limit that is not by session, lets only one ga
 
 ### Approvals
 
-An approval is for one call: this server, this definition of the tool, these arguments, this policy, this principal. It works once and it expires. When any of these differs, it does not apply.
+An approval is for one call: this server, this definition of the tool, everything the call sends, this policy and the reason it gave, this principal. It works once and it expires. When any of these differs, it does not apply.
+
+A call sends more than arguments when a server of the revision 2026-07-28 asked for input. The answers to it, `inputResponses`, and the state of the server, `requestState`, go out with the next try. `approve` shows both. The policy does not see them, only the person does. The gateway adds a `_meta` of its own that is not shown: its name, what it can do, and a `traceparent`. The client decides one bit of that, whether the trace is recorded.
+
+Once the gateway has ended, `approve` has only the journal to show. `requestState` is not in it, and with `"args": false` the arguments and answers are not either. Then it names each part that is missing, with its size and its digest. In place of a secret it shows that one was there.
 
 The call waits for `approvals.wait`. After that the client gets a result with `status: "approval-required"` and the id. When the approval is given later, the same call made again uses it.
 
-An approval outlives a restart. The exception is a call with a secret in its arguments: the secret is not written down, and neither is anything that depends on it, so that approval ends with the process.
+An approval that was used for a call that did not go out, because step 10 said no or the server did not start, is good again until it expires. The journal has it as used, so a restart ends it.
+
+An approval outlives a restart. The exception is a call with a secret in what it sends: the secret is not written down, and neither is anything that depends on it, so that approval ends with the process.
 
 `approve` reaches a running gateway over a Unix socket with mode 0600 in the state directory. Where the path is too long for a socket, it uses a port on loopback. Both want a token from a file with mode 0600.
 
@@ -97,13 +104,47 @@ gauntlet guard pin --config guard.json --yes read_file
 
 `diff` and `pin` also report text in a definition that looks like it is meant to steer a model: characters that do not show, very long descriptions, and phrases that address the reader as an assistant. This is a heuristic. It misses what is phrased another way, and it can flag an honest description. A tool with hidden characters is not taken on first use.
 
+A pin that is taken out of the lock file counts at the next call, also for one that waits.
+
+With `"prefix": "never"`, or with one server, a client sees the names as the servers give them. When two servers have the same name, neither runs. A name stays with its server while that server is away: the names in the lock file, and those of its last list. A tool of another server with such a name does not run. As long as a server has never answered and has no pins, nobody knows its names, and then no tool of the other servers runs. That is the case only until its first start. With prefixes there is no such question.
+
 ### Taint
 
-After a result that is marked untrusted, the session is tainted, and a policy sees it as `tainted`. It stays tainted until it ends. Every result is untrusted unless the tool has `"trusted": true`.
+After a text that is marked untrusted, the session is tainted, and a policy sees it as `tainted`. It stays tainted until it ends. The mark is `"gauntlet/untrusted": true`, in `_meta`, or in `data` for an error of the protocol.
+
+| Text of a server                                             | Untrusted                             |
+| ------------------------------------------------------------ | ------------------------------------- |
+| Result, error, progress, or request for input of a tool call | unless the tool has `"trusted": true` |
+| Resources, prompts, and their lists                          | always                                |
+| Elicitation and sampling                                     | always                                |
+| An error in place of a list                                  | always                                |
+| The list of tools                                            | no, since each definition is pinned   |
+
+In observe mode the list can hold tools that are not pinned, and then it is untrusted too.
 
 ### Planted secrets
 
-`canaries` lists strings that no honest call has a reason to send. Put one in a file that an agent should not copy from. A call with one in its arguments is blocked, and nothing in that session runs after it. The string is also found reversed, cut up with separators, spread over a list, and in base64, hex, or percent encoding. One that was encrypted, hashed, or sent a letter at a time gets by.
+`canaries` lists strings that no honest call has a reason to send. Put one in a file that an agent should not copy from. A call that sends one is blocked, and after it nothing runs for that principal, in any session. The string is also found reversed, cut up with separators, spread over a list, and in base64, hex, or percent encoding. One that was encrypted, hashed, or sent a letter at a time gets by.
+
+The lockout is on the principal because a session is easy to replace: a client gets a new one by connecting again. Over stdio everyone is `local` unless `principal` says otherwise. A person lifts it:
+
+```sh
+gauntlet guard unlock
+gauntlet guard unlock local
+gauntlet guard unlock local --yes
+```
+
+The first lists who is locked out, and the second shows it for one. The third writes to the journal who lifted it and then lifts it, for the gateways that run as well. Find out first how the string got into a call. `doctor` reports a lockout.
+
+### After a restart
+
+A session over stdio, or over HTTP with a session id, ends with the gateway. The id is random, and nobody can come back to it. Two kinds of session go on: all requests of one principal in the revision 2026-07-28, and a run of the runtime. For these the taint is kept, and a lockout is kept for everyone. A restart lifts neither.
+
+Both are in `standing` in the state directory, as one small file for each session or principal. All gateways that share the directory see them at the next call, whatever their age. The file is written before the client gets the text. When it cannot be written, the client does not get it.
+
+When `standing` is not there, the next start makes it from the journals, all of them, once. If the start of a journal is archived, that cannot be done, and the gateway does not start. While a gateway runs without it, every principal counts as locked out. Deleting it lifts nothing. Two facts are only in `standing`. A session that read an untrusted error of a list, or a question from a trusted tool, and made no call after it, is clean when `standing` is made again. And when neither `standing` nor the journal can be written, a lockout holds until the process ends.
+
+A principal without sessions stays tainted for good. To begin again, give the token another name.
 
 ## Watching first
 
@@ -192,7 +233,7 @@ A request is refused when its `Host` is not the address or one of `http.hosts`, 
 
 `GET /metrics` has counters in the Prometheus format, for who has a token. `--traces <url>` sends spans to an OTLP endpoint. Logs go to stderr.
 
-In the revision 2026-07-28 there are no sessions. All requests of one principal count as one session, so its taint lasts as long as the gateway.
+In the revision 2026-07-28 there are no sessions. All requests of one principal count as one session, so once it is tainted it stays so. See [After a restart](#after-a-restart).
 
 ## In a program
 
@@ -246,11 +287,11 @@ Instructions in results. A result is marked and taints the session. The text sti
 
 Secrets in a shape nobody listed. Redaction knows the formats of common keys, assignments to names that say secret, and private keys. It does not look into images or other binary content. Text in base64 content is looked at.
 
-Opaque state. In the revision 2026-07-28 a server can ask for input and send a `requestState` that the client has to return unchanged. Cleaning it would break it. The guard limits it to 64 KiB and passes it on as it is, so a server can put a secret there. The text around it is cleaned.
+Opaque state. In the revision 2026-07-28 a server can ask for input and send a `requestState` that the client has to return unchanged. Cleaning it would break it. The guard limits it to 64 KiB and passes it on as it is, so a server can put a secret there. A person who approves the next try sees it. The text around it is cleaned.
 
 The first use. The definitions on the first start are taken as they are, except for hidden characters. Read them with `gauntlet guard diff` before that.
 
-A pin that is taken back. A tool removed from the lock file by hand goes on working until the tools are listed again.
+Limits by session, for a run that comes back. Those calls are counted again only when the gateway gets the slot of the state directory that it had before. Budgets are not affected.
 
 The end of a client. When stdin closes, calls that are still open are cancelled. The journal says that they may have run.
 
@@ -260,9 +301,11 @@ The end of a client. When stdin closes, calls that are still open are cancelled.
 
 | Setup                     | Start |  p50 |  p99 | p50, 32 at once | p99, 32 at once |
 | ------------------------- | ----: | ---: | ---: | --------------: | --------------: |
-| bare                      |    42 | 0.01 | 0.02 |            0.06 |            0.60 |
-| guard, `sync: "never"`    |   245 | 0.15 | 0.24 |            2.62 |            4.04 |
-| guard, `sync: "interval"` |   219 | 0.15 | 0.24 |            2.61 |            3.69 |
-| guard, `sync: "always"`   |   222 | 7.01 | 8.41 |            9.03 |           12.94 |
+| bare                      |    41 | 0.01 | 0.02 |            0.06 |            0.47 |
+| guard, `sync: "never"`    |   254 | 0.18 | 0.29 |            3.50 |            5.71 |
+| guard, `sync: "interval"` |   232 | 0.18 | 0.28 |            3.55 |            5.36 |
+| guard, `sync: "always"`   |   234 | 8.98 | 9.71 |           10.06 |           24.25 |
 
-The checks take about 0.15 ms. The rest of the default is the disk: with `always`, a call goes out only after its record is on it.
+The checks take about 0.18 ms. The rest of the default is the disk: with `always`, a call goes out only after its record is on it.
+
+A start does not read the whole journal. On one with a million records, 575 MB, opening it took between 33 and 50 ms and finding what is in `standing` less than 1 ms. Making `standing` again from it took 2.7 to 2.8 s, for 1000 runs that had read something. The two checks of a call against it take 6 µs.

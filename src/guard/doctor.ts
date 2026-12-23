@@ -10,6 +10,7 @@ import { loadGuardPolicy } from "./gateway.ts";
 import { readState, slotsOf } from "./ledger.ts";
 import { PinStore } from "./pins.ts";
 import { reviewServers, type ServerReview } from "./review.ts";
+import { Standing } from "./standing.ts";
 
 export type Check = {
   // bad: the gateway will not start, or refuses more than the policy says.
@@ -149,6 +150,13 @@ async function inspectState(
   } catch {
     add("ok", "state", `${stateDir} is made on the first start`);
     return;
+  }
+  for (const { principal } of await new Standing(stateDir).lockouts()) {
+    add(
+      "bad",
+      "lockout",
+      `nothing runs for ${principal}, since a planted secret was sent. gauntlet guard unlock lifts it`,
+    );
   }
   let records = 0;
   try {
