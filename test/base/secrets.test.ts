@@ -26,6 +26,10 @@ describe("scrubbing", () => {
       '{"tokens":["hunter2"],"inputTokens":12}',
       '{"tokens":"[redacted]","inputTokens":12}',
     ],
+    [
+      '{"nextPageToken":"CAUQAA==","progressToken":"p1","sync_token":"s","token":"hunter2"}',
+      '{"nextPageToken":"CAUQAA==","progressToken":"p1","sync_token":"s","token":"[redacted]"}',
+    ],
     // Cut short, the way a model that ran out of tokens leaves it.
     ['{"api_key":"hunt', '{"api_key":"[redacted]"'],
     [

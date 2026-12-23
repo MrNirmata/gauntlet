@@ -9,9 +9,13 @@ const SECRET_NAME =
 const TOKEN_COUNT =
   /(?:input|output|max|min|total|prompt|completion|cached?|reasoning|thinking|used|remaining|read|write|creation|budget|limit)tokens$/;
 
+// A place in a list, or the name of a request. Without it nobody can ask for
+// the next page, and a recorded answer cannot be played back.
+const PLACE = /(?:page|continuation|continue|next|sync|cursor|progress)token$/;
+
 export function isSecret(key: string, value: unknown): boolean {
   const name = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!SECRET_NAME.test(name)) return false;
+  if (!SECRET_NAME.test(name) || PLACE.test(name)) return false;
   if (!name.endsWith("tokens")) return true;
   // The plural is also how a model counts.
   return typeof value !== "number" && !TOKEN_COUNT.test(name);
