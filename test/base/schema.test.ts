@@ -578,6 +578,18 @@ describe("compileSchema", () => {
     expect(() => compileSchema({ anyOf: patterns })).toThrowError(limit);
   });
 
+  it("pays for the paths of errors nobody reads", () => {
+    // Every item fails inside an anyOf whose sink is full, under a long key.
+    const wrong = { type: "string" };
+    const validator = compileSchema({
+      additionalProperties: { anyOf: [{ items: wrong }, { items: wrong }] },
+    });
+    const start = performance.now();
+    const value = { ["k".repeat(1_000_000)]: new Array(20_000).fill(0) };
+    expect(validator.validate(value).ok).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("gives up on a value that takes too long, and does not pass it", () => {
     const fan: Record<string, unknown> = { d40: { type: "null" } };
     for (let index = 0; index < 40; index += 1) {

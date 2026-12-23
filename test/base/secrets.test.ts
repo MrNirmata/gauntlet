@@ -1,7 +1,63 @@
 import { describe, expect, it } from "vitest";
-import { scrubbedPrefix } from "../../src/base/secrets.ts";
+import { scrubbedPrefix, scrubSecrets } from "../../src/base/secrets.ts";
 
 const LIMIT = 4096;
+
+describe("scrubbing", () => {
+  it.each([
+    ["Authorization: ApiKey hunter2", "Authorization: [redacted]"],
+    [
+      "Authorization: AWS4-HMAC-SHA256 Credential=hunter2/x, Signature=hunter2\nHost: a",
+      "Authorization: [redacted]\nHost: a",
+    ],
+    [
+      '{"authorization":"Digest u=\\"hunter2\\", r=\\"hunter2\\"","a":1}',
+      '{"authorization":"[redacted]","a":1}',
+    ],
+    [
+      '{\\"authorization\\":\\"Basic hunter2\\",\\"a\\":1}',
+      '{\\"authorization\\":\\"[redacted]\\",\\"a\\":1}',
+    ],
+    [
+      '{"path":"a","password":"hunt\\"er2","password":"hunter2"}',
+      '{"path":"a","password":"[redacted]","password":"[redacted]"}',
+    ],
+    [
+      '{"tokens":["hunter2"],"inputTokens":12}',
+      '{"tokens":"[redacted]","inputTokens":12}',
+    ],
+    // Cut short, the way a model that ran out of tokens leaves it.
+    ['{"api_key":"hunt', '{"api_key":"[redacted]"'],
+    [
+      '{"args":"{\\"api_key\\":\\"hunter\\\\\\"2\\",\\"x\\":1}"}',
+      '{"args":"{\\"api_key\\":\\"[redacted]\\",\\"x\\":1}"}',
+    ],
+  ])("cleans %s and leaves the rest as it was", (text, clean) => {
+    expect(scrubSecrets(text)).toBe(clean);
+  });
+
+  // A quadratic pattern takes seconds on each of these.
+  it("takes no time to speak of on text made to be slow", () => {
+    const parts = [
+      "eyJ-",
+      "eyJaaaaaaaa.",
+      "://a",
+      '\\"',
+      '"',
+      '"a":',
+      '\\"a\\":\\"',
+      'authorization:"',
+      '"a":[',
+      "-----BEGIN PRIVATE KEY-----",
+    ];
+    for (const part of parts) {
+      const text = part.repeat(Math.ceil(400_000 / part.length));
+      const start = performance.now();
+      scrubSecrets(text);
+      expect(performance.now() - start, part).toBeLessThan(500);
+    }
+  });
+});
 
 describe("the start of a long text", () => {
   // Every redaction makes the text shorter, so what was at the edge of the
@@ -15,6 +71,15 @@ describe("the start of a long text", () => {
         /hunter|me:/,
       );
     }
+  });
+
+  it("does not show a secret that is longer than what is read", () => {
+    const long = "h".repeat(60_000);
+    const token = `eyJ${long}.${long}.${long}`;
+    expect(scrubbedPrefix(`a ${token} b`, LIMIT).text).not.toContain("hhh");
+    expect(
+      scrubbedPrefix(`get https://me:${long}@x/ b`, LIMIT).text,
+    ).not.toContain("hhh");
   });
 
   it("is the whole text when that fits, and says when it is not", () => {

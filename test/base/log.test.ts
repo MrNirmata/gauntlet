@@ -70,7 +70,7 @@ describe("the logger", () => {
     ["a token as userinfo", "clone https://hunter2@host/x", "clone"],
     ["a password with an at sign", "redis://:hunter2@x@host:1/0", "host"],
     ["a bearer token", "sent Authorization: Bearer hunter2.abc-_~+/==", "sent"],
-    ["a basic header", "Authorization: Basic aHVudGVyMjpodW50ZXIy", "Basic"],
+    ["a basic header", "Authorization: Basic aHVudGVyMjpodW50ZXIy", "Auth"],
     ["an API key", "key sk-ant-api03-hunter2hunter2hunter2 used", "used"],
     ["a project key", "key sk-proj-hunter2_hunter2-hunter2 used", "used"],
     ["a GitHub token", "ghp_hunter2hunter2hunter2hunter2hunter2 used", "used"],

@@ -183,7 +183,10 @@ describe("cassettes", () => {
       new ScriptedModel([
         {
           text: `it is ${secret}`,
-          calls: [{ name: "move", args: { path: secret, key: shaped } }],
+          calls: [
+            { name: "move", args: { path: secret, key: shaped } },
+            { name: "login", args: { user: "me", password: "unlisted" } },
+          ],
         },
       ]),
       { dir, secrets: [secret] },
@@ -195,7 +198,7 @@ describe("cassettes", () => {
     expect(files).toEqual([`${requestKey(recorder.id, request)}.json`]);
     const file = path.join(dir, files[0] ?? "");
     const text = await readFile(file, "utf8");
-    expect(text).not.toMatch(/hunter2|sk-ant/);
+    expect(text).not.toMatch(/hunter2|sk-ant|unlisted/);
     expect(JSON.parse(text).redacted).toBe(true);
     expect((await stat(file)).mode & 0o077).toBe(0);
     // The arguments are still the same JSON around the gap.

@@ -92,6 +92,10 @@ export class Sink {
     this.#outermost = outermost;
   }
 
+  get full(): boolean {
+    return this.errors.length >= this.limit;
+  }
+
   add(error: SchemaError): void {
     if (this.errors.length < this.limit) this.errors.push(error);
     if (this.#outermost && this.errors.length >= this.limit) throw new Halt();
@@ -144,7 +148,15 @@ export type SchemaNode = {
 };
 
 export function fail(scene: Scene, schemaPath: string, message: string): false {
-  scene.sink?.add({ path: pointer(scene.place), schemaPath, message });
+  const { sink, run, place } = scene;
+  // A branch of an anyOf goes on after its sink is full. The path is as long
+  // as the keys of the value are, so it is paid for, and not made for nobody.
+  if (sink && !sink.full) {
+    let length = 0;
+    for (let at = place; at; at = at.parent) length += String(at.key).length;
+    run.spend(length >> 4);
+    sink.add({ path: pointer(place), schemaPath, message });
+  }
   return false;
 }
 
