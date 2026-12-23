@@ -45,9 +45,11 @@ describe("the language reference", () => {
       ),
     ].map((match) => match[1] as string);
     expect(codes.length).toBeGreaterThan(11);
-    for (const name of BUILTINS.keys()) expect(DOC).toContain(`| \`${name}(`);
+    // The formatter pads the cells of a table.
+    const doc = DOC.replace(/ +/g, " ");
+    for (const name of BUILTINS.keys()) expect(doc).toContain(`| \`${name}(`);
     for (const name of [...VARIABLES.keys(), ...codes]) {
-      expect(DOC).toContain(`| \`${name}\` |`);
+      expect(doc).toContain(`| \`${name}\` |`);
     }
     for (const name of RESERVED) expect(DOC).toContain(`\`${name}\``);
   });
