@@ -1,0 +1,248 @@
+test "looks at positions" {
+  call {
+    tool: "get_positions"
+    effect: "read"
+  }
+  expect allow by look
+}
+
+test "places an order on paper" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect allow by order
+}
+
+test "asks before a live order" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "live", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect ask by live-order
+}
+
+test "asks before a large order" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 51,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect ask by large-order
+}
+
+test "does not place an order of the wrong size" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 5000,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by fat-finger
+}
+
+test "does not sell short through a negative quantity" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: -10,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by default
+}
+
+test "does not trade a symbol off the list" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "GME",
+      side: "buy",
+      type: "limit",
+      quantity: 1,
+      limit_price: 20,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by default
+}
+
+test "does not place a market order" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "market",
+      quantity: 1,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by limit-orders-only
+}
+
+test "does not take a quantity written as text" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: "10",
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by fat-finger
+}
+
+test "does not trade in the evening" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T20:00Z"
+  }
+  expect deny by market-hours
+}
+
+test "does not trade on a Saturday" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-09T15:00Z"
+  }
+  expect deny by market-hours
+}
+
+test "stops when the label is gone" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "paper" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by halted
+}
+
+test "stops when trading is switched off" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "off" }
+    at: "2024-03-06T15:00Z"
+  }
+  expect deny by halted
+}
+
+test "does not trade on what it read" {
+  call {
+    tool: "place_order"
+    effect: "spend"
+    args: {
+      symbol: "SPY",
+      side: "buy",
+      type: "limit",
+      quantity: 10,
+      limit_price: 500,
+    }
+    labels: { env: "paper", trading: "on" }
+    at: "2024-03-06T15:00Z"
+    tainted: true
+  }
+  expect deny by no-orders-from-outside
+}
+
+test "cancels at any hour" {
+  call {
+    tool: "cancel_order"
+    effect: "write"
+    args: { id: "o-1" }
+    at: "2024-03-09T03:00Z"
+  }
+  expect allow by cancel
+}
+
+test "does not move money" {
+  call {
+    tool: "withdraw"
+    effect: "spend"
+    args: { amount: 1 }
+  }
+  expect deny by default
+}

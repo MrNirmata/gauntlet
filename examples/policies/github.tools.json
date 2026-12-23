@@ -1,0 +1,13 @@
+[
+  { "name": "get_file_contents", "effect": "read" },
+  { "name": "list_issues", "effect": "read" },
+  { "name": "search_code", "effect": "read" },
+  { "name": "search_issues", "effect": "read" },
+  { "name": "create_issue", "effect": "write" },
+  { "name": "add_issue_comment", "effect": "write" },
+  { "name": "create_pull_request", "effect": "write" },
+  { "name": "merge_pull_request", "effect": "write" },
+  { "name": "create_or_update_file", "effect": "write" },
+  { "name": "push_files", "effect": "write" },
+  { "name": "delete_file", "effect": "destructive" }
+]

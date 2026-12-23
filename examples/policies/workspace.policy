@@ -1,0 +1,55 @@
+# For a file system tool server, such as the reference MCP one. The agent
+# works inside the roots and nowhere else. A path is judged by its text, so a
+# symlink that leads out of a root is for the server to refuse.
+
+policy "workspace"
+
+include "secrets.policy"
+
+let roots = ["/srv/work", "/srv/shared"]
+
+rule list-roots {
+  when tool == "list_allowed_directories"
+  allow
+}
+
+rule read-inside {
+  when effect == "read" and args.path within roots
+  allow
+  limit 300 per 1m by session
+  max-result 1MB
+}
+
+# all() holds for an empty list, and a server may take that for everything.
+rule read-many-inside {
+  when tool == "read_multiple_files"
+    and count(args.paths) > 0
+    and all(p in args.paths, p within roots)
+  allow
+  limit 60 per 1m by session
+  max-result 4MB
+}
+
+rule write-inside {
+  when tool in ["write_file", "edit_file", "create_directory"]
+    and args.path within roots
+    and size(args) < 1MB
+  allow
+  limit 60 per 1m by session
+  log info
+}
+
+rule move-inside {
+  when tool == "move_file"
+    and args.source within roots
+    and args.destination within roots
+  ask "a move can take the place of another file"
+}
+
+# What a session read from outside may be steering it.
+rule tainted-change {
+  when tainted and effect != "read"
+  ask "the session has read text from outside"
+}
+
+default deny "nothing allows this outside the workspace roots"

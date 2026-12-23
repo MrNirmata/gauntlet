@@ -1,0 +1,8 @@
+[
+  { "name": "get_quote", "effect": "read" },
+  { "name": "get_positions", "effect": "read" },
+  { "name": "place_order", "effect": "spend" },
+  { "name": "replace_order", "effect": "spend" },
+  { "name": "cancel_order", "effect": "write" },
+  { "name": "withdraw", "effect": "spend" }
+]

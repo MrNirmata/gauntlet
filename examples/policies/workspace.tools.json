@@ -1,0 +1,11 @@
+[
+  { "name": "list_allowed_directories", "effect": "read" },
+  { "name": "list_directory", "effect": "read" },
+  { "name": "read_text_file", "effect": "read" },
+  { "name": "read_multiple_files", "effect": "read" },
+  { "name": "get_file_info", "effect": "read" },
+  { "name": "create_directory", "effect": "write" },
+  { "name": "write_file", "effect": "destructive" },
+  { "name": "edit_file", "effect": "destructive" },
+  { "name": "move_file", "effect": "destructive" }
+]

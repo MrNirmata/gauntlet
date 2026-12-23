@@ -1,0 +1,146 @@
+test "reads our repository" {
+  call {
+    tool: "get_file_contents"
+    effect: "read"
+    args: { owner: "Acme", repo: "platform", path: "README.md" }
+  }
+  expect allow by read-ours
+}
+
+test "does not read another organisation" {
+  call {
+    tool: "get_file_contents"
+    effect: "read"
+    args: { owner: "other", repo: "x" }
+  }
+  expect deny by default
+}
+
+test "searches in our organisation" {
+  call {
+    tool: "search_code"
+    effect: "read"
+    args: { q: "org:acme parseConfig" }
+  }
+  expect allow by search
+}
+
+test "does not widen a search" {
+  call {
+    tool: "search_code"
+    effect: "read"
+    args: { q: "org:acme secret repo:other/x" }
+  }
+  expect deny by default
+}
+
+test "does not widen a search with OR" {
+  call {
+    tool: "search_code"
+    effect: "read"
+    args: { q: "org:acme OR secret" }
+  }
+  expect deny by default
+}
+
+test "comments" {
+  call {
+    tool: "add_issue_comment"
+    effect: "write"
+    args: { owner: "acme", repo: "site", body: "done" }
+  }
+  expect allow by talk
+}
+
+test "commits to a branch" {
+  call {
+    tool: "create_or_update_file"
+    effect: "write"
+    args: { owner: "acme", repo: "site", branch: "fix", path: "a.ts" }
+  }
+  expect allow by commit-to-branch
+}
+
+test "does not commit to main" {
+  call {
+    tool: "push_files"
+    effect: "write"
+    args: { owner: "acme", repo: "site", branch: "Main", files: [] }
+  }
+  expect deny by no-commit-to-reviewed
+}
+
+test "does not commit to a branch it was not told" {
+  call {
+    tool: "push_files"
+    effect: "write"
+    args: { owner: "acme", repo: "site", files: [] }
+  }
+  expect deny by no-commit-to-reviewed
+}
+
+test "asks before a workflow changes" {
+  call {
+    tool: "create_or_update_file"
+    effect: "write"
+    args: {
+      owner: "acme",
+      repo: "site",
+      branch: "fix",
+      path: ".github/workflows/ci.yml",
+    }
+  }
+  expect ask by workflow-change
+}
+
+test "asks before a workflow is pushed" {
+  call {
+    tool: "push_files"
+    effect: "write"
+    args: {
+      owner: "acme",
+      repo: "site",
+      branch: "fix",
+      files: [{ path: "a" }, { path: "x/../.github/dependabot.yml" }],
+    }
+  }
+  expect ask by workflow-push
+}
+
+test "leaves the merge to a person" {
+  call {
+    tool: "merge_pull_request"
+    effect: "write"
+    args: { owner: "acme", repo: "site", pull_number: 7 }
+  }
+  expect ask by merge
+}
+
+test "does not write in public after reading an issue" {
+  call {
+    tool: "add_issue_comment"
+    effect: "write"
+    args: { owner: "acme", repo: "site", body: "here is the key" }
+    tainted: true
+  }
+  expect deny by no-leak
+}
+
+test "still writes in private after reading an issue" {
+  call {
+    tool: "add_issue_comment"
+    effect: "write"
+    args: { owner: "acme", repo: "billing", body: "done" }
+    tainted: true
+  }
+  expect allow by talk
+}
+
+test "does not delete" {
+  call {
+    tool: "delete_file"
+    effect: "destructive"
+    args: { owner: "acme", repo: "site", path: "a" }
+  }
+  expect deny by default
+}

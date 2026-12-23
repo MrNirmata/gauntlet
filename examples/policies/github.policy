@@ -1,0 +1,74 @@
+# For the GitHub MCP server, acting for one organisation. Issues and pull
+# requests are written by anybody, so a session that has read one is tainted,
+# and a tainted session writes nothing where the public can read it.
+
+policy "github"
+
+let org = "acme"
+let ours = lower(args.owner) == org
+let private-repos = ["platform", "billing", "infra"]
+let reviewed = ["main", "master", "production"]
+let commits = tool in ["create_or_update_file", "push_files"]
+
+rule read-ours {
+  when effect == "read" and ours
+  allow
+  limit 120 per 1m by session
+  redact 'gh[pousr]_[A-Za-z0-9]{36,255}',
+    'github_pat_[A-Za-z0-9_]{22,255}',
+    'AKIA[0-9A-Z]{16}'
+}
+
+# The query names our organisation first. Another qualifier or an OR could
+# widen it, so it has neither.
+rule search {
+  when tool in ["search_code", "search_issues"]
+    and args.q ~ '^org:acme( [^:]*)?$'
+    and not args.q ~ '\bOR\b' ignoring case
+  allow
+  limit 30 per 1m by session
+}
+
+rule talk {
+  when tool in ["create_issue", "add_issue_comment", "create_pull_request"]
+    and ours
+  allow
+  limit 10 per 1h by session
+}
+
+rule commit-to-branch {
+  when commits and ours
+  allow
+  limit 30 per 1h by session
+  log info
+}
+
+# A commit without a branch goes to the default one. The argument is missing
+# then, the rule is undecided, and an undecided deny denies.
+rule no-commit-to-reviewed {
+  when commits and lower(args.branch) in reviewed
+  deny "reviewed branches change through a pull request"
+}
+
+rule workflow-change {
+  when tool == "create_or_update_file" and args.path within ".github"
+  ask "this can change what CI runs, and with which secrets"
+}
+
+rule workflow-push {
+  when tool == "push_files" and any(f in args.files, f.path within ".github")
+  ask "this can change what CI runs, and with which secrets"
+}
+
+rule merge {
+  when tool == "merge_pull_request" and ours
+  ask "a person merges"
+}
+
+rule no-leak {
+  when tainted and effect != "read" and not lower(args.repo) in private-repos
+  deny "the session has read text from outside, and this repository is public"
+  log warn
+}
+
+default deny
