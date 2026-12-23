@@ -15,3 +15,9 @@ export type TestResult = {
   readonly pValue: number;
   readonly n: number;
 };
+
+export type Series = readonly number[] | Float64Array;
+
+// Every test that compares two groups takes (baseline, candidate) in that
+// order. "greater" is the claim that the candidate is the larger one.
+export type Alternative = "two-sided" | "greater" | "less";
