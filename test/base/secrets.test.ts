@@ -30,6 +30,14 @@ describe("scrubbing", () => {
       '{"nextPageToken":"CAUQAA==","progressToken":"p1","sync_token":"s","token":"hunter2"}',
       '{"nextPageToken":"CAUQAA==","progressToken":"p1","sync_token":"s","token":"[redacted]"}',
     ],
+    [
+      '{"facebookPageToken":"hunter2","data_sync_token":"hunter2","SYNC_TOKEN":"hunter2","homepage-token":"hunter2"}',
+      '{"facebookPageToken":"[redacted]","data_sync_token":"[redacted]","SYNC_TOKEN":"[redacted]","homepage-token":"[redacted]"}',
+    ],
+    [
+      '{"NextContinuationToken":"a","prevPageToken":"b","next_token":"c"}',
+      '{"NextContinuationToken":"a","prevPageToken":"b","next_token":"c"}',
+    ],
     // Cut short, the way a model that ran out of tokens leaves it.
     ['{"api_key":"hunt', '{"api_key":"[redacted]"'],
     [

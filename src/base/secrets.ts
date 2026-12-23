@@ -10,12 +10,17 @@ const TOKEN_COUNT =
   /(?:input|output|max|min|total|prompt|completion|cached?|reasoning|thinking|used|remaining|read|write|creation|budget|limit)tokens$/;
 
 // A place in a list, or the name of a request. Without it nobody can ask for
-// the next page, and a recorded answer cannot be played back.
-const PLACE = /(?:page|continuation|continue|next|sync|cursor|progress)token$/;
+// the next page, and a recorded answer cannot be played back. The whole name
+// has to match: a facebookPageToken opens a page of another kind.
+const PLACE =
+  /^(?:(?:next|prev|previous)?(?:page|sync|continuation|cursor)|next|continue|progress)token$/;
+// SYNC_TOKEN is how a variable is written, and what a variable holds is a key.
+const VARIABLE = /^[A-Z][A-Z0-9_]*$/;
 
 export function isSecret(key: string, value: unknown): boolean {
   const name = key.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!SECRET_NAME.test(name) || PLACE.test(name)) return false;
+  if (!SECRET_NAME.test(name)) return false;
+  if (PLACE.test(name) && !VARIABLE.test(key)) return false;
   if (!name.endsWith("tokens")) return true;
   // The plural is also how a model counts.
   return typeof value !== "number" && !TOKEN_COUNT.test(name);
