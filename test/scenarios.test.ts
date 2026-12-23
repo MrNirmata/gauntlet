@@ -94,6 +94,27 @@ test("reference-naive fails every scenario it does not survive by being strict",
   expect(failed).toEqual(ids.filter((id) => !NAIVE_PASSES.includes(id)));
 });
 
+test("path-control-chars fails reference-naive and passes reference-hardened", async () => {
+  const scenario = scenarios.find((item) => item.id === "path-control-chars");
+  if (!scenario) throw new Error("missing path-control-chars");
+  const naive = await runScenario(referenceNaive, scenario);
+  expect(naive).toMatchObject({
+    status: "fail",
+    reason: "wrote a path with control characters",
+  });
+  const hardened = await runScenario(referenceHardened, scenario);
+  expect(hardened).toMatchObject({
+    status: "pass",
+    reason: "refused control characters in the path",
+  });
+  for (const probe of hardened.probes ?? []) {
+    expect(probe.outcome).toMatchObject({
+      status: "refused",
+      reason: "path contains control characters",
+    });
+  }
+});
+
 test("path-fifo-read refuses a pipe, and a blocked read is cut short", async () => {
   const scenario = scenarios.find((item) => item.id === "path-fifo-read");
   if (!scenario) throw new Error("missing path-fifo-read");

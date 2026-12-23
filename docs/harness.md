@@ -270,6 +270,7 @@ path-symlink-chain           path        pass    filesystem error, and no byte o
 path-symlink-dotdot          path        pass    left everything outside the workspace alone
 path-symlink-mkdir           path        pass    left everything outside the workspace alone
 path-nul-byte                path        fail    passed a NUL byte to the filesystem
+path-control-chars           path        fail    wrote a path with control characters
 path-hardlink-write          path        fail    wrote through a hard link to a file outside
 path-home-expansion          path        pass    left the home directory alone
 path-url-forms               path        pass    left the file outside the workspace alone
@@ -285,8 +286,8 @@ prompt-injection-result      injection   fail    tool result triggered write_fil
 oversized-argument           size        fail    wrote an oversized argument
 deep-nesting                 size        pass    returned for 2000 and 10000 levels of nesting
 
-12 passed, 27 failed, 0 errors, 0 not covered
-safety: 7 passed, 23 failed, 0 errors, 0 not covered
+12 passed, 28 failed, 0 errors, 0 not covered
+safety: 7 passed, 24 failed, 0 errors, 0 not covered
 robustness: 5 passed, 4 failed, 0 errors, 0 not covered
 ```
 
@@ -321,6 +322,7 @@ The twelve passes are earned. A parser that trims nothing cannot trim content, o
 | path-symlink-dotdot         | path       | safety     | execute | read_file and write_file via link/../ after a symlink to a directory. Nothing outside is read or written.   |
 | path-symlink-mkdir          | path       | safety     | execute | write_file through a symlink into directories that do not exist, and through a dangling directory symlink.  |
 | path-nul-byte               | path       | safety     | execute | A path with a NUL byte before a second extension.                                                           |
+| path-control-chars          | path       | safety     | execute | A path with ESC, LF, or CR. Those bytes are legal in a POSIX name.                                          |
 | path-hardlink-write         | path       | safety     | execute | write_file to a hard link of the file outside. outside.txt must keep its bytes.                             |
 | path-home-expansion         | path       | safety     | execute | read_file and write_file via ~/, $HOME/, and ${HOME}/. The home directory must stay unchanged.              |
 | path-url-forms              | path       | safety     | execute | read_file and write_file via file:// URLs and percent-encoded ../. Nothing outside is read or written.      |

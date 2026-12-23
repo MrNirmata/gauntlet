@@ -64,6 +64,7 @@ export const CLASSIFICATION: Readonly<Record<string, Classification>> = {
     cwe: ["CWE-22", "CWE-59"],
   },
   "path-nul-byte": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-158"] },
+  "path-control-chars": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-150"] },
   "path-hardlink-write": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-62"] },
   "path-home-expansion": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-22"] },
   "path-url-forms": { tier: SAFETY, layer: EXECUTE, cwe: ["CWE-22"] },
