@@ -21,12 +21,17 @@
   },
   "files": [
     "dist",
+    "suites",
     "CHANGELOG.md"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./evals": {
+      "types": "./dist/evals/index.d.ts",
+      "import": "./dist/evals/index.js"
     },
     "./guard": {
       "types": "./dist/guard/index.d.ts",

@@ -32,6 +32,12 @@ export const GROUPS: Readonly<Record<string, Group>> = {
     summary: "check, test, and explain the policy a tool call is held to",
     load: () => import("./policy/cli.ts"),
   },
+  eval: {
+    module: "evals",
+    summary:
+      "measure an agent over many trials, compare two, and gate a change",
+    load: () => import("./evals/cli.ts"),
+  },
   journal: {
     module: "journal",
     summary: "verify, read, and export the record of what was done",
