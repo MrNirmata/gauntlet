@@ -28,6 +28,27 @@ describe("scrubbing", () => {
     ],
     // Cut short, the way a model that ran out of tokens leaves it.
     ['{"api_key":"hunt', '{"api_key":"[redacted]"'],
+    ['{"tokens":["a]b",["hunt', '{"tokens":"[redacted]"'],
+    [
+      '{"users":[{"name":"me","password":"hunter2"}],"n":[1,2]}',
+      '{"users":[{"name":"me","password":"[redacted]"}],"n":[1,2]}',
+    ],
+    [
+      '{\\"tokens\\":[\\"hunter2\\"],\\"a\\":[1]}',
+      '{\\"tokens\\":\\"[redacted]\\",\\"a\\":[1]}',
+    ],
+    [
+      '{"password":"","secret":{"type":"string"}}',
+      '{"password":"","secret":{"type":"string"}}',
+    ],
+    [
+      "session-eyJhbGciOiJI.eyJzdWIiOiIx.c2ln, www.example.com",
+      "session-[redacted], www.example.com",
+    ],
+    [
+      "aaaaaaaaaaaa.bbbbbbbbbb.eyJhbGciOiJI.eyJzdWIiOiIx.c2ln",
+      "aaaaaaaaaaaa.bbbbbbbbbb.[redacted]",
+    ],
     [
       '{"args":"{\\"api_key\\":\\"hunter\\\\\\"2\\",\\"x\\":1}"}',
       '{"args":"{\\"api_key\\":\\"[redacted]\\",\\"x\\":1}"}',
@@ -40,6 +61,10 @@ describe("scrubbing", () => {
   it("takes no time to speak of on text made to be slow", () => {
     const parts = [
       "eyJ-",
+      "eyJ.",
+      '"token":[',
+      '"token":"',
+      '\\"token\\":\\"\\\\',
       "eyJaaaaaaaa.",
       "://a",
       '\\"',
@@ -75,8 +100,16 @@ describe("the start of a long text", () => {
 
   it("does not show a secret that is longer than what is read", () => {
     const long = "h".repeat(60_000);
-    const token = `eyJ${long}.${long}.${long}`;
-    expect(scrubbedPrefix(`a ${token} b`, LIMIT).text).not.toContain("hhh");
+    const short = "h".repeat(20);
+    for (const token of [
+      `eyJ${long}.${long}.${long}`,
+      `session-eyJ${long}`,
+      `eyJ${short}.${long}.x`,
+      `eyJ${short}.${short}.${long}`,
+    ]) {
+      const { text } = scrubbedPrefix(`a ${token} b`, LIMIT);
+      expect(text, token.slice(0, 60)).not.toContain("hhh");
+    }
     expect(
       scrubbedPrefix(`get https://me:${long}@x/ b`, LIMIT).text,
     ).not.toContain("hhh");
