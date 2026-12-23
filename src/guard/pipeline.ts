@@ -569,6 +569,7 @@ class Call {
       reason: message,
       action,
       stage,
+      ...(held ? { approval: String(held.approval) } : {}),
     };
     this.#trace(data);
     telemetry.calls.add(1, { server, tool, action, stage });

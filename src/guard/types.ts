@@ -126,6 +126,7 @@ export type GuardRecords = {
     // In observe mode: what would have stopped the call.
     readonly would?: readonly string[];
     readonly charges: Charges;
+    // The one it was sent with, or the one it waits for.
     readonly approval?: string;
     // The runtime's key for the call, when it came from there.
     readonly key?: string;
