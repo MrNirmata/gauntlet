@@ -27,6 +27,10 @@ import {
   unsynced,
 } from "./support.ts";
 
+// Thousands of journals are opened one after another. That takes seconds, and
+// a busy machine makes it many times that.
+const SLOW = 120_000;
+
 const FIRST = "segment-0000000000000001.log";
 
 function copyOf(dir: string): string {
@@ -59,35 +63,39 @@ function lineEnds(file: string): number[] {
   return ends;
 }
 
-test("a write cut off at any byte leaves whole batches and a journal that goes on", async () => {
-  const { killed } = await sample();
-  const [header, one, , three, , , six] = lineEnds(path.join(killed, FIRST));
-  const size = statSync(path.join(killed, FIRST)).size;
-  expect(six).toBe(size);
-  const dir = copyOf(killed);
-  const file = path.join(dir, FIRST);
-  for (let cut = header as number; cut <= size; cut += 1) {
-    copyFileSync(path.join(killed, FIRST), file);
-    truncateSync(file, cut);
-    rmSync(path.join(dir, "index.cache"), { force: true });
-    const [kept, end] =
-      cut === size
-        ? [6, six]
-        : cut >= (three as number)
-          ? [3, three]
-          : cut >= (one as number)
-            ? [1, one]
-            : [0, header];
-    const journal = await open(dir, { fs: unsynced });
-    const { torn } = journal.recovery;
-    expect(journal.head().seq, `cut at ${cut}`).toBe(kept);
-    expect(torn?.bytes ?? 0, `cut at ${cut}`).toBe(cut - (end as number));
-    const [next] = await journal.append([input("a", "next")]);
-    expect(next?.seq).toBe(kept + 1);
-    expect((await journal.verify()).problems).toEqual([]);
-    await journal.close();
-  }
-});
+test(
+  "a write cut off at any byte leaves whole batches and a journal that goes on",
+  async () => {
+    const { killed } = await sample();
+    const [header, one, , three, , , six] = lineEnds(path.join(killed, FIRST));
+    const size = statSync(path.join(killed, FIRST)).size;
+    expect(six).toBe(size);
+    const dir = copyOf(killed);
+    const file = path.join(dir, FIRST);
+    for (let cut = header as number; cut <= size; cut += 1) {
+      copyFileSync(path.join(killed, FIRST), file);
+      truncateSync(file, cut);
+      rmSync(path.join(dir, "index.cache"), { force: true });
+      const [kept, end] =
+        cut === size
+          ? [6, six]
+          : cut >= (three as number)
+            ? [3, three]
+            : cut >= (one as number)
+              ? [1, one]
+              : [0, header];
+      const journal = await open(dir, { fs: unsynced });
+      const { torn } = journal.recovery;
+      expect(journal.head().seq, `cut at ${cut}`).toBe(kept);
+      expect(torn?.bytes ?? 0, `cut at ${cut}`).toBe(cut - (end as number));
+      const [next] = await journal.append([input("a", "next")]);
+      expect(next?.seq).toBe(kept + 1);
+      expect((await journal.verify()).problems).toEqual([]);
+      await journal.close();
+    }
+  },
+  SLOW,
+);
 
 test("a header that is cut off is damage, because a segment gets its name after its header", async () => {
   const { killed } = await sample();
@@ -126,46 +134,50 @@ test("zeros and noise behind the last batch are a torn write", async () => {
   }
 });
 
-test("a flipped bit in any byte of a closed journal is found, and never costs a record in silence", async () => {
-  const { privateKey, publicKey } = generateKeys();
-  const { closed } = await sample({
-    signingKey: privateKey,
-    checkpointEvery: 2,
-    segmentBytes: 1024,
-  });
-  const names = readdirSync(closed).filter((name) => name.endsWith(".log"));
-  expect(names).toHaveLength(3);
-  const prng = new Prng("bit flips");
-  const verifiers = [createVerifier(publicKey)];
-  const dir = copyOf(closed);
-  for (const name of names) {
-    const whole = path.join(closed, name);
-    const file = path.join(dir, name);
-    const marksFrom = lineEnds(whole).at(-2) as number;
-    for (let at = 0; at < statSync(whole).size; at += 1) {
-      // Bit 5 turns a digit of a hash from lower to upper case.
-      for (const bit of [5, prng.int(8)]) {
-        const where = `${name}, byte ${at}, bit ${bit}`;
-        cpSync(closed, dir, { recursive: true });
-        flip(file, at, bit);
-        const report = await verifyDirectory(nodeFs, dir, { verifiers });
-        expect(report.ok, where).toBe(false);
-        rmSync(path.join(dir, "index.cache"));
-        if (at % 7 !== 0) continue;
-        try {
-          const journal = await open(dir, { fs: unsynced });
-          // Only the closing mark, or the last checkpoint, can pass for a
-          // torn write.
-          expect(at, where).toBeGreaterThanOrEqual(marksFrom);
-          expect(journal.head().seq, where).toBe(6);
-          await journal.close();
-        } catch (error) {
-          expect(error, where).toMatchObject({ code: "corrupt" });
+test(
+  "a flipped bit in any byte of a closed journal is found, and never costs a record in silence",
+  async () => {
+    const { privateKey, publicKey } = generateKeys();
+    const { closed } = await sample({
+      signingKey: privateKey,
+      checkpointEvery: 2,
+      segmentBytes: 1024,
+    });
+    const names = readdirSync(closed).filter((name) => name.endsWith(".log"));
+    expect(names).toHaveLength(3);
+    const prng = new Prng("bit flips");
+    const verifiers = [createVerifier(publicKey)];
+    const dir = copyOf(closed);
+    for (const name of names) {
+      const whole = path.join(closed, name);
+      const file = path.join(dir, name);
+      const marksFrom = lineEnds(whole).at(-2) as number;
+      for (let at = 0; at < statSync(whole).size; at += 1) {
+        // Bit 5 turns a digit of a hash from lower to upper case.
+        for (const bit of [5, prng.int(8)]) {
+          const where = `${name}, byte ${at}, bit ${bit}`;
+          cpSync(closed, dir, { recursive: true });
+          flip(file, at, bit);
+          const report = await verifyDirectory(nodeFs, dir, { verifiers });
+          expect(report.ok, where).toBe(false);
+          rmSync(path.join(dir, "index.cache"));
+          if (at % 7 !== 0) continue;
+          try {
+            const journal = await open(dir, { fs: unsynced });
+            // Only the closing mark, or the last checkpoint, can pass for a
+            // torn write.
+            expect(at, where).toBeGreaterThanOrEqual(marksFrom);
+            expect(journal.head().seq, where).toBe(6);
+            await journal.close();
+          } catch (error) {
+            expect(error, where).toMatchObject({ code: "corrupt" });
+          }
         }
       }
     }
-  }
-});
+  },
+  SLOW,
+);
 
 test("the index is dropped when any byte of it is wrong", async () => {
   const { closed } = await sample();

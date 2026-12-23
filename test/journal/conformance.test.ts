@@ -4,7 +4,15 @@ import { VirtualClock } from "../../src/base/clock.ts";
 import { canonicalJson } from "../../src/base/json.ts";
 import { memoryJournal } from "../../src/journal/memory.ts";
 import type { Journal } from "../../src/journal/types.ts";
-import { all, codeOf, input, open, silent, tempDir } from "./support.ts";
+import {
+  all,
+  codeOf,
+  input,
+  open,
+  silent,
+  tempDir,
+  unsynced,
+} from "./support.ts";
 
 type Make = (clock: VirtualClock) => Promise<Journal>;
 
@@ -16,7 +24,7 @@ const kinds: [string, Make][] = [
   ["file", (clock) => open(tempDir(), { clock })],
   [
     "file with tiny segments",
-    (clock) => open(tempDir(), { clock, segmentBytes: 1024 }),
+    (clock) => open(tempDir(), { clock, fs: unsynced, segmentBytes: 1024 }),
   ],
 ];
 
