@@ -10,7 +10,7 @@ import {
   loadRiskConfig,
   openRiskGate,
   runMonitor,
-} from "../src/risk/index.ts";
+} from "@mrnirmata/gauntlet/risk";
 
 const config = await loadRiskConfig("examples/risk/limits.json");
 const gate = await openRiskGate({ venue, journal, clock, config, by: "ann" });

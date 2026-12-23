@@ -29,6 +29,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./base": {
+      "types": "./dist/base/index.d.ts",
+      "import": "./dist/base/index.js"
+    },
     "./evals": {
       "types": "./dist/evals/index.d.ts",
       "import": "./dist/evals/index.js"

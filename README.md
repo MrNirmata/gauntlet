@@ -165,7 +165,7 @@ import { openFileJournal } from "@mrnirmata/gauntlet/journal";
 import { createRuntime } from "@mrnirmata/gauntlet/runtime";
 ```
 
-TypeScript needs `@types/node` beside it. The page of a module has its API. The scenario runner is at the root of the package, see [the harness](docs/harness.md#use-it-from-code).
+Most of them take a clock, and some a random generator, so that a test decides what time it is. The real ones are `systemClock` and `Prng` from `@mrnirmata/gauntlet/base`. TypeScript needs `@types/node`. The page of a module has its API. The scenario runner is at the root of the package, see [the harness](docs/harness.md#use-it-from-code).
 
 ## What it is not
 

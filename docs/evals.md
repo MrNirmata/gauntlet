@@ -505,7 +505,7 @@ of the rubric, the model, or the number of votes voids it. Without one a judge
 can only be an `efficiency` grader.
 
 ```ts
-import { calibrate, Judge } from "../src/evals/index.ts";
+import { calibrate, Judge } from "@mrnirmata/gauntlet/evals";
 
 const judge = new Judge({ name, rubric, model, client });
 const record = await calibrate(judge, labelled);

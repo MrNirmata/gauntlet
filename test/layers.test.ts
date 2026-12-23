@@ -92,6 +92,26 @@ describe("the layers", () => {
   });
 });
 
+// What waits for a real process, whatever a test says the time is. The harness
+// (adapters, scan, and the files next to the modules) is all of that kind.
+const REAL_TIME = ["src/runtime/tools/command.ts"];
+const HARNESS = ["adapters", "scan", "scenarios"];
+
+describe("time and chance", () => {
+  it("are passed in", () => {
+    const wrong = modules
+      .filter((name) => name !== "base" && !HARNESS.includes(name))
+      .flatMap((name) => sources(path.join(SRC, name)))
+      .filter((file) =>
+        /\b(?:Date\.now|Math\.random|setTimeout|setInterval)\(|new Date\(\)/.test(
+          readFileSync(file, "utf8"),
+        ),
+      )
+      .map((file) => path.relative(ROOT, file));
+    expect(wrong).toEqual(REAL_TIME);
+  });
+});
+
 describe("the package", () => {
   const manifest = JSON.parse(
     readFileSync(path.join(ROOT, "package.json"), "utf8"),

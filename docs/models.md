@@ -13,8 +13,8 @@ calls a live API, and none of the clients has been run against one.
 ## Configuration
 
 ```ts
-import { Prng, systemClock } from "../src/base/index.ts";
-import { modelFromConfig, resilientClient } from "../src/models/index.ts";
+import { Prng, systemClock } from "@mrnirmata/gauntlet/base";
+import { modelFromConfig, resilientClient } from "@mrnirmata/gauntlet/models";
 
 const deps = { fetch, clock: systemClock };
 const model = resilientClient(
