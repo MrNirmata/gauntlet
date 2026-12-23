@@ -9,6 +9,10 @@ A module is a directory in `src`. It imports from the layers under it, never fro
 ```text
 src/cli.ts, src/commands.ts      run, scan, and the words that load a module
 
+console       the page over all journals, where a person answers
+
+desk          a strategy or an agent on paper, behind the risk gate
+
 risk          limits, kill switch, reconciliation
 evals         trials, graders, comparison, gates
 research      backtests, the ledger of trials, the gates that say no

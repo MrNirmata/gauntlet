@@ -9,6 +9,8 @@
 - `gauntlet eval` measures an agent over repeated trials, with intervals, comparisons, and a gate. It comes with the suites `tool-discipline` and `injection`. No results of a real model are published. See `docs/evals.md`.
 - `gauntlet research` backtests strategies, keeps a ledger of every configuration tried, and holds the best of them to 16 gates. The study on Hyperliquid data in `studies/` rejects all five strategies. See `docs/research.md`.
 - `gauntlet risk` checks limits files, shows the state of a desk, and engages its kill switch. See `docs/risk.md`.
+- `gauntlet desk` runs a strategy or an agent on paper behind the risk gate, moves it up only on evidence, and explains each order from the journal. See `docs/desk.md`.
+- `gauntlet console` serves a page over the journals, where a person sees what was done and answers what waits. See `docs/console.md`.
 - `gauntlet data` fetches and verifies market data, and `gauntlet venue` runs a simulated exchange. Nothing here can place a real order. See `docs/market-data.md` and `docs/venue.md`.
 - The package has an entry point for each module, such as `@mrnirmata/gauntlet/policy`. There is still no runtime dependency.
 - Node 22.13 is the oldest version that works. `gauntlet eval` uses the permission model of Node, which is stable from there on.

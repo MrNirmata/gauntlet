@@ -53,6 +53,11 @@ export const GROUPS: Readonly<Record<string, Group>> = {
     summary: "check limits, see the state of a desk, and stop it",
     load: () => import("./risk/cli.ts"),
   },
+  desk: {
+    module: "desk",
+    summary: "run a strategy or an agent on paper, and explain every order",
+    load: () => import("./desk/cli.ts"),
+  },
   data: {
     module: "market",
     summary: "fetch, verify, and inspect market data",
@@ -62,6 +67,11 @@ export const GROUPS: Readonly<Record<string, Group>> = {
     module: "venue",
     summary: "run the simulated exchange",
     load: () => import("./venue/cli.ts"),
+  },
+  console: {
+    module: "console",
+    summary: "a page to see what agents and desks did, and to answer them",
+    load: () => import("./console/cli.ts"),
   },
 };
 

@@ -94,19 +94,24 @@ describe("the layers", () => {
 
 // What waits for a real process, whatever a test says the time is. The harness
 // (adapters, scan, and the files next to the modules) is all of that kind.
-const REAL_TIME = ["src/runtime/tools/command.ts"];
+const REAL_TIME = [
+  // Runs in a browser, and is the one place that hands the real clock to the
+  // rest of the page.
+  "src/console/page/app.ts",
+  "src/runtime/tools/command.ts",
+];
 const HARNESS = ["adapters", "scan", "scenarios"];
+// A socket has a setTimeout of its own, so one that is called on something is
+// not the timer, unless it is called on the global object.
+const REAL =
+  /\b(?:Date\.now|Math\.random)\(|(?:(?<!\.)\b|\b(?:globalThis|window)\.)(?:setTimeout|setInterval)\(|new Date\(\)/;
 
 describe("time and chance", () => {
   it("are passed in", () => {
     const wrong = modules
       .filter((name) => name !== "base" && !HARNESS.includes(name))
       .flatMap((name) => sources(path.join(SRC, name)))
-      .filter((file) =>
-        /\b(?:Date\.now|Math\.random|setTimeout|setInterval)\(|new Date\(\)/.test(
-          readFileSync(file, "utf8"),
-        ),
-      )
+      .filter((file) => REAL.test(readFileSync(file, "utf8")))
       .map((file) => path.relative(ROOT, file));
     expect(wrong).toEqual(REAL_TIME);
   });

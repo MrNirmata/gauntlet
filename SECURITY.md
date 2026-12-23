@@ -15,6 +15,8 @@ Gauntlet runs code you point it at.
 
 - `gauntlet eval run <suite>` runs the suite, which can be a module, the agent after `--`, and the commands of its graders. The shipped suite `tool-discipline` has a grader that runs a file the agent may have changed. [What holds it](docs/evals.md#graders) depends on the version of Node.
 - `gauntlet guard` and `gauntlet agent` start the servers and commands their configuration names.
+- `gauntlet data fetch`, `gauntlet data book`, `gauntlet desk run`, `gauntlet desk paper`, and `gauntlet desk mcp` read public market data from Hyperliquid. They send no account and no order. There is no code here that signs one.
+- `gauntlet console` listens on 127.0.0.1. Whoever has its link can approve calls in your name. [Its page](docs/console.md) says what a request has to show, and what `--expose` gives up.
 
 Point it at code you would run anyway.
 

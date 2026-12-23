@@ -36,6 +36,14 @@
       "types": "./dist/base/index.d.ts",
       "import": "./dist/base/index.js"
     },
+    "./console": {
+      "types": "./dist/console/index.d.ts",
+      "import": "./dist/console/index.js"
+    },
+    "./desk": {
+      "types": "./dist/desk/index.d.ts",
+      "import": "./dist/desk/index.js"
+    },
     "./evals": {
       "types": "./dist/evals/index.d.ts",
       "import": "./dist/evals/index.js"

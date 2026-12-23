@@ -18,6 +18,8 @@ Most agent failures that cost something happen there. The JSON was cut off and r
 | `gauntlet eval`                   | Measures an agent over many trials, compares two, and gates a change        | [evals](docs/evals.md)                              |
 | `gauntlet journal`                | Verifies and exports the hash-chained record the rest of it writes          | [journal format](docs/journal-format.md)            |
 | `gauntlet research`               | Tests a trading strategy against its data, and counts every try             | [research](docs/research.md)                        |
+| `gauntlet desk`                   | Runs a strategy or an agent on paper, and explains every order              | [desk](docs/desk.md)                                |
+| `gauntlet console`                | Serves a page to see what they all did, and to answer what waits            | [console](docs/console.md)                          |
 | `gauntlet risk`                   | Checks limits, shows the state of a trading desk, and stops it              | [risk](docs/risk.md)                                |
 | `gauntlet data`, `gauntlet venue` | Market data from Hyperliquid, and a simulated exchange                      | [data](docs/market-data.md), [venue](docs/venue.md) |
 
@@ -154,6 +156,26 @@ From a checkout, this computes the evidence again and compares it:
 ```sh
 gauntlet research verify studies/hyperliquid-1h/study.json
 ```
+
+## Trade on paper
+
+`gauntlet desk` takes a strategy or an agent to a simulated or a paper venue. Every order goes through the risk gate, and each one can be explained afterwards from the journal:
+
+```sh
+gauntlet desk replay examples/desk/momentum.json --limits examples/desk/limits.json --synthetic 1000 --journal desk-replay
+gauntlet desk report momentum --journal desk-replay
+```
+
+A strategy starts in research, where it sends nothing, and goes up one stage at a time on evidence that passed. The five strategies above do not get past the first stage.
+
+## Look at it, and answer
+
+```sh
+gauntlet console demo
+gauntlet console --state .gauntlet-demo
+```
+
+The page shows runs, guarded calls, evals, studies, and desks, and what waits for a person. It can approve or deny a call and engage a kill switch. It cannot release one, change a limit, or move a strategy up.
 
 ## Use it from code
 
