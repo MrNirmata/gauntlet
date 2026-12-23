@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "name": "hyperliquid-1h",
+  "source": "hyperliquid mainnet, api.hyperliquid.xyz/info",
+  "symbols": [
+    "BTC",
+    "ETH",
+    "ZEC",
+    "HYPE",
+    "SOL",
+    "NEAR",
+    "XRP",
+    "PUMP",
+    "STRK",
+    "ONDO"
+  ],
+  "intervalMs": 3600000,
+  "from": 1779991200000,
+  "to": 1797987600000,
+  "rows": 99990,
+  "fetchedAt": 1797990758546,
+  "instruments": [
+    {
+      "symbol": "BTC",
+      "kind": "perp",
+      "sizeDecimals": 5,
+      "maxLeverage": 40,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "ETH",
+      "kind": "perp",
+      "sizeDecimals": 4,
+      "maxLeverage": 25,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "ZEC",
+      "kind": "perp",
+      "sizeDecimals": 2,
+      "maxLeverage": 10,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "HYPE",
+      "kind": "perp",
+      "sizeDecimals": 2,
+      "maxLeverage": 10,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "SOL",
+      "kind": "perp",
+      "sizeDecimals": 2,
+      "maxLeverage": 20,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "NEAR",
+      "kind": "perp",
+      "sizeDecimals": 1,
+      "maxLeverage": 10,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "XRP",
+      "kind": "perp",
+      "sizeDecimals": 0,
+      "maxLeverage": 20,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "PUMP",
+      "kind": "perp",
+      "sizeDecimals": 0,
+      "maxLeverage": 10,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "STRK",
+      "kind": "perp",
+      "sizeDecimals": 1,
+      "maxLeverage": 5,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    },
+    {
+      "symbol": "ONDO",
+      "kind": "perp",
+      "sizeDecimals": 0,
+      "maxLeverage": 10,
+      "fundingIntervalMs": 3600000,
+      "minNotional": "10"
+    }
+  ],
+  "files": {
+    "candles-BTC-3ea383653eb2.bin": "3ea383653eb283f784653d8d1f14520bd0b50ab4dbc9977ff5b3912e619c60c6",
+    "candles-ETH-d61c8307cb10.bin": "d61c8307cb105e82a30bc899763aa27770b6063054138692d118a38c85b8aa07",
+    "candles-ZEC-bd8b43fe9c04.bin": "bd8b43fe9c0453c514cd6435acf10018f0899dcea4c644c783fd66d6dc607f12",
+    "candles-HYPE-89753183241b.bin": "89753183241b2f9cd4e83cd62060002c61c3a0fbd31b7ef2c7a5b2afc87674f8",
+    "candles-SOL-9e868f63ba1c.bin": "9e868f63ba1c063f9630b0f46a553d1ada7b82262ac615e5122cbeb9d7e787c5",
+    "candles-NEAR-7b957c266ee1.bin": "7b957c266ee11902aee8650a935b0fa57fc8557e5e9d67dd2509c61f7901b31f",
+    "candles-XRP-d01e40dec4d3.bin": "d01e40dec4d3140f982df5d1ae0e986bcc72d658f7bf8cd0e7a58f00829bead0",
+    "candles-PUMP-f82ee77f60d3.bin": "f82ee77f60d39dfebb16b050ed5a0c6d98398b223086a3abffd53f3b94273fe3",
+    "candles-STRK-0accf5b0dc24.bin": "0accf5b0dc243be50067b1fd146e96cb42407dc47638fd25ca646110d7a62bcc",
+    "candles-ONDO-daa29457f930.bin": "daa29457f9306755384e5df7b45e037877a1ecf9c9a4e771480d6947092539bd",
+    "funding-BTC-f6693b507497.bin": "f6693b507497f998ae474ce277e4eeb5dade5d321dc3bb5d0573991f156592ad",
+    "funding-ETH-3a793186a0c0.bin": "3a793186a0c04d62b1d9a5dd20755b6d64c52b8e799f51a35485d10e97174684",
+    "funding-ZEC-84b647a2bf36.bin": "84b647a2bf36b1744d23b3284d2e223653128f2ab1fc31fe21bc48e6bad8834d",
+    "funding-HYPE-53220f13a6f2.bin": "53220f13a6f2cf39b7e0b2f84d74568405346f49a021b7f321234ad10e9a4b9f",
+    "funding-SOL-6e10b73c864e.bin": "6e10b73c864e3ae3435e40e730c50d92f1a0c54fe46ea5a778e808a54d9effb5",
+    "funding-NEAR-d27f70024600.bin": "d27f7002460063112fe35d97ccf86c87882eed5a970a9849244517093aa946f9",
+    "funding-XRP-1fcf86a47080.bin": "1fcf86a47080b365e0d770df75c95de591d301050dda197eb5b6a3a826054977",
+    "funding-PUMP-818b8b0f713e.bin": "818b8b0f713ebbf63841070e852b3d04b1a241adeaae723ec2d7302976909d29",
+    "funding-STRK-e0be2502b54f.bin": "e0be2502b54f72a83b3ae419f9bf9722deaeb5ed2583da931ada895747b2214d",
+    "funding-ONDO-cda1f939f9a5.bin": "cda1f939f9a560f2adaed21a938ee6e66362e9010696095f137d1c7a18231359"
+  }
+}

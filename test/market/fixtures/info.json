@@ -1,0 +1,473 @@
+{
+  "recorded": "2026-12-23, api.hyperliquid.xyz/info, cut down to a few rows",
+  "metaAndAssetCtxs": [
+    {
+      "universe": [
+        {
+          "szDecimals": 5,
+          "name": "BTC",
+          "maxLeverage": 40,
+          "marginTableId": 56
+        },
+        {
+          "szDecimals": 1,
+          "name": "MATIC",
+          "maxLeverage": 20,
+          "marginTableId": 20,
+          "isDelisted": true
+        },
+        {
+          "szDecimals": 0,
+          "name": "kPEPE",
+          "maxLeverage": 10,
+          "marginTableId": 52
+        },
+        {
+          "szDecimals": 0,
+          "name": "HPOS",
+          "maxLeverage": 3,
+          "marginTableId": 3,
+          "onlyIsolated": true,
+          "isDelisted": true,
+          "marginMode": "strictIsolated"
+        },
+        {
+          "szDecimals": 0,
+          "name": "RLB",
+          "maxLeverage": 3,
+          "marginTableId": 3,
+          "onlyIsolated": true,
+          "isDelisted": true,
+          "marginMode": "strictIsolated"
+        },
+        {
+          "szDecimals": 3,
+          "name": "UNIBOT",
+          "maxLeverage": 3,
+          "marginTableId": 3,
+          "onlyIsolated": true,
+          "isDelisted": true,
+          "marginMode": "strictIsolated"
+        }
+      ],
+      "marginTables": [],
+      "collateralToken": 0
+    },
+    [
+      {
+        "funding": "0.0000125",
+        "openInterest": "46608.76784",
+        "prevDayPx": "44876.0",
+        "dayNtlVlm": "4541829784.7404022217",
+        "premium": "0.0",
+        "oraclePx": "47379.0",
+        "markPx": "47370.0",
+        "midPx": "47378.5",
+        "impactPxs": ["47378.0", "47379.0"],
+        "dayBaseVlm": "97878.8300799999"
+      },
+      {
+        "funding": "0.0",
+        "openInterest": "0.0",
+        "prevDayPx": "0.37621",
+        "dayNtlVlm": "0.0",
+        "premium": null,
+        "oraclePx": "0.3754",
+        "markPx": "0.37621",
+        "midPx": null,
+        "impactPxs": null,
+        "dayBaseVlm": "0.0"
+      },
+      {
+        "funding": "0.0000125",
+        "openInterest": "3769260724.0",
+        "prevDayPx": "0.003888",
+        "dayNtlVlm": "9189278.7796759978",
+        "premium": "0.0",
+        "oraclePx": "0.003941",
+        "markPx": "0.003939",
+        "midPx": "0.003939",
+        "impactPxs": ["0.003939", "0.003941"],
+        "dayBaseVlm": "2319368500.0"
+      },
+      {
+        "funding": "0.0",
+        "openInterest": "0.0",
+        "prevDayPx": "0.041873",
+        "dayNtlVlm": "0.0",
+        "premium": null,
+        "oraclePx": "0.042203",
+        "markPx": "0.041873",
+        "midPx": null,
+        "impactPxs": null,
+        "dayBaseVlm": "0.0"
+      },
+      {
+        "funding": "0.0",
+        "openInterest": "0.0",
+        "prevDayPx": "0.071",
+        "dayNtlVlm": "0.0",
+        "premium": null,
+        "oraclePx": "0.071068",
+        "markPx": "0.071",
+        "midPx": null,
+        "impactPxs": null,
+        "dayBaseVlm": "0.0"
+      },
+      {
+        "funding": "0.0",
+        "openInterest": "0.0",
+        "prevDayPx": "7.636",
+        "dayNtlVlm": "0.0",
+        "premium": null,
+        "oraclePx": "6.053",
+        "markPx": "7.636",
+        "midPx": null,
+        "impactPxs": null,
+        "dayBaseVlm": "0.0"
+      }
+    ]
+  ],
+  "candleSnapshot": [
+    {
+      "t": 1797976800000,
+      "T": 1797980399999,
+      "s": "BTC",
+      "i": "1h",
+      "o": "48033.0",
+      "c": "48752.0",
+      "h": "49593.0",
+      "l": "47964.0",
+      "v": "12747.44621",
+      "n": 81864
+    },
+    {
+      "t": 1797980400000,
+      "T": 1797983999999,
+      "s": "BTC",
+      "i": "1h",
+      "o": "48752.0",
+      "c": "48031.0",
+      "h": "48798.0",
+      "l": "47932.0",
+      "v": "5842.29665",
+      "n": 40224
+    },
+    {
+      "t": 1797984000000,
+      "T": 1797987599999,
+      "s": "BTC",
+      "i": "1h",
+      "o": "48031.0",
+      "c": "47476.0",
+      "h": "48145.0",
+      "l": "47334.0",
+      "v": "4259.64277",
+      "n": 35897
+    },
+    {
+      "t": 1797987600000,
+      "T": 1797991199999,
+      "s": "BTC",
+      "i": "1h",
+      "o": "47492.0",
+      "c": "47397.0",
+      "h": "47599.0",
+      "l": "47231.0",
+      "v": "1853.81346",
+      "n": 13681
+    }
+  ],
+  "fundingHistory": [
+    {
+      "coin": "BTC",
+      "fundingRate": "0.0000125",
+      "premium": "0.000035696",
+      "time": 1797980400003
+    },
+    {
+      "coin": "BTC",
+      "fundingRate": "0.0000125",
+      "premium": "-0.0000386899",
+      "time": 1797984000038
+    },
+    {
+      "coin": "BTC",
+      "fundingRate": "0.0000125",
+      "premium": "-0.0001478073",
+      "time": 1797987600043
+    }
+  ],
+  "l2Book": {
+    "coin": "BTC",
+    "time": 1797989462042,
+    "levels": [
+      [
+        {
+          "px": "47394.0",
+          "sz": "0.00211",
+          "n": 1
+        },
+        {
+          "px": "47392.0",
+          "sz": "0.17778",
+          "n": 1
+        },
+        {
+          "px": "47388.0",
+          "sz": "0.09",
+          "n": 1
+        },
+        {
+          "px": "47387.0",
+          "sz": "0.00026",
+          "n": 1
+        },
+        {
+          "px": "47385.0",
+          "sz": "0.08441",
+          "n": 1
+        },
+        {
+          "px": "47384.0",
+          "sz": "0.08641",
+          "n": 2
+        },
+        {
+          "px": "47383.0",
+          "sz": "0.08441",
+          "n": 1
+        },
+        {
+          "px": "47382.0",
+          "sz": "0.08442",
+          "n": 1
+        },
+        {
+          "px": "47381.0",
+          "sz": "1.01653",
+          "n": 3
+        },
+        {
+          "px": "47380.0",
+          "sz": "0.35976",
+          "n": 4
+        },
+        {
+          "px": "47379.0",
+          "sz": "1.48734",
+          "n": 10
+        },
+        {
+          "px": "47378.0",
+          "sz": "3.10969",
+          "n": 11
+        },
+        {
+          "px": "47377.0",
+          "sz": "0.25326",
+          "n": 3
+        },
+        {
+          "px": "47376.0",
+          "sz": "5.48294",
+          "n": 8
+        },
+        {
+          "px": "47375.0",
+          "sz": "0.54382",
+          "n": 7
+        },
+        {
+          "px": "47374.0",
+          "sz": "10.35382",
+          "n": 11
+        },
+        {
+          "px": "47373.0",
+          "sz": "4.94518",
+          "n": 8
+        },
+        {
+          "px": "47372.0",
+          "sz": "4.50416",
+          "n": 7
+        },
+        {
+          "px": "47371.0",
+          "sz": "0.73723",
+          "n": 8
+        },
+        {
+          "px": "47370.0",
+          "sz": "1.39113",
+          "n": 14
+        }
+      ],
+      [
+        {
+          "px": "47397.0",
+          "sz": "34.0822",
+          "n": 103
+        },
+        {
+          "px": "47398.0",
+          "sz": "9.47351",
+          "n": 16
+        },
+        {
+          "px": "47399.0",
+          "sz": "6.28907",
+          "n": 17
+        },
+        {
+          "px": "47400.0",
+          "sz": "4.55319",
+          "n": 18
+        },
+        {
+          "px": "47401.0",
+          "sz": "8.46447",
+          "n": 14
+        },
+        {
+          "px": "47402.0",
+          "sz": "3.42694",
+          "n": 10
+        },
+        {
+          "px": "47403.0",
+          "sz": "3.14585",
+          "n": 13
+        },
+        {
+          "px": "47404.0",
+          "sz": "12.2376",
+          "n": 22
+        },
+        {
+          "px": "47405.0",
+          "sz": "3.50803",
+          "n": 12
+        },
+        {
+          "px": "47406.0",
+          "sz": "5.81892",
+          "n": 5
+        },
+        {
+          "px": "47407.0",
+          "sz": "3.9098",
+          "n": 4
+        },
+        {
+          "px": "47408.0",
+          "sz": "3.58129",
+          "n": 9
+        },
+        {
+          "px": "47409.0",
+          "sz": "8.99346",
+          "n": 9
+        },
+        {
+          "px": "47410.0",
+          "sz": "7.82481",
+          "n": 7
+        },
+        {
+          "px": "47411.0",
+          "sz": "0.79529",
+          "n": 3
+        },
+        {
+          "px": "47412.0",
+          "sz": "1.56379",
+          "n": 5
+        },
+        {
+          "px": "47413.0",
+          "sz": "1.34993",
+          "n": 7
+        },
+        {
+          "px": "47414.0",
+          "sz": "8.37001",
+          "n": 9
+        },
+        {
+          "px": "47415.0",
+          "sz": "3.90287",
+          "n": 6
+        },
+        {
+          "px": "47416.0",
+          "sz": "5.42199",
+          "n": 5
+        }
+      ]
+    ]
+  },
+  "allMids": {
+    "BTC": "47360.5",
+    "ETH": "1522.85",
+    "PURR/USDC": "0.071917",
+    "kPEPE": "0.003938",
+    "#114910": "0.5",
+    "#114911": "0.5",
+    "@1": "6.09535",
+    "@10": "0.0000665"
+  },
+  "predictedFundings": [
+    [
+      "BTC",
+      [
+        [
+          "BinPerp",
+          {
+            "fundingRate": "0.0001",
+            "nextFundingTime": 1798012800000,
+            "fundingIntervalHours": 8
+          }
+        ],
+        [
+          "HlPerp",
+          {
+            "fundingRate": "0.0000125",
+            "nextFundingTime": 1797987600000,
+            "fundingIntervalHours": 1
+          }
+        ],
+        [
+          "BybitPerp",
+          {
+            "fundingRate": "0.0001",
+            "nextFundingTime": 1798012800000,
+            "fundingIntervalHours": 8
+          }
+        ]
+      ]
+    ],
+    [
+      "AI",
+      [
+        [
+          "BinPerp",
+          {
+            "fundingRate": "0.0",
+            "nextFundingTime": 1797998400000
+          }
+        ],
+        [
+          "HlPerp",
+          {
+            "fundingRate": "0.0",
+            "nextFundingTime": 1797987600000,
+            "fundingIntervalHours": 1
+          }
+        ],
+        ["BybitPerp", null]
+      ]
+    ]
+  ]
+}
