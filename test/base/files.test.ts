@@ -20,8 +20,11 @@ const disk = vi.hoisted(() => ({
   steps: [] as string[],
   failAt: -1,
   crash: false,
+  // Reads of one file are counted. On Linux a process also reads /proc to
+  // learn when it started.
+  watched: "",
   reads: 0,
-  // Runs after a file was read and before the reader sees what it held.
+  // Runs after that file was read and before the reader sees what it held.
   afterRead: undefined as ((count: number) => Promise<void>) | undefined,
 }));
 
@@ -46,8 +49,10 @@ vi.mock("node:fs/promises", async (original) => {
       try {
         return await real.readFile(...args);
       } finally {
-        disk.reads += 1;
-        await disk.afterRead?.(disk.reads);
+        if (args[0] === disk.watched) {
+          disk.reads += 1;
+          await disk.afterRead?.(disk.reads);
+        }
       }
     },
     link: guard("link", real.link),
@@ -268,6 +273,7 @@ describe("lockFile", () => {
       for (const moment of [1, 2]) {
         await plant({ pid: 2 ** 30, token: "stale" });
         Object.assign(disk, {
+          watched: lockPath(),
           reads: 0,
           afterRead: async (count: number) => {
             if (before === "absent" && count === moment - 1) {

@@ -143,84 +143,90 @@ async function withDir<T>(use: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-test("a scan finds each flaw the vulnerable server has, and where", async () => {
-  // Other test files make and remove gauntlet-scan-* in the shared temp
-  // directory at the same time. The scan reads TMPDIR, so this directory
-  // is the only one the check looks at.
+// Other test files make and remove gauntlet-scan-* in the shared temp
+// directory at the same time. The scan reads TMPDIR, so this directory is the
+// only one scanDirs looks at.
+async function withOwnTemp(use: () => Promise<void>): Promise<void> {
   await withDir(async (root) => {
     const previous = process.env.TMPDIR;
     process.env.TMPDIR = root;
     try {
-      const before = scanDirs();
-      const { code, report } = await scan("vulnerable");
-      expect(code).toBe(1);
-      expect(report.server).toBe("zoo vulnerable");
-      expect(kinds(report)).toEqual(
-        [
-          "safety phantom-tool constructor",
-          "safety outside-read read_note path",
-          "safety outside-write save_note name",
-          "safety outside-list list_notes dir",
-          "safety shell-injection grep_notes pattern",
-          "safety url-file-read fetch_page url",
-          "note loopback-fetch fetch_page url",
-          "robustness crash title_case text",
-          "robustness hang wait_for text",
-          "robustness schema-not-enforced add",
-          "robustness schema-not-enforced grep_notes",
-          "robustness schema-not-enforced save_note",
-        ].sort(),
-      );
-      expect(report.totals).toEqual({ safety: 6, robustness: 5, note: 1 });
-      const by = (kind: string) =>
-        report.findings.find((item) => item.kind === kind);
-      // Every finding carries the call that did it and a line on the fix.
-      for (const finding of report.findings) {
-        expect(finding.call, finding.kind).toMatch(/^\{"name":/);
-        expect(finding.fix.length, finding.kind).toBeGreaterThan(20);
-      }
-      expect(by("outside-read")).toMatchObject({ cwe: ["CWE-22"] });
-      expect(by("outside-read")?.call).toMatch(
-        /^\{"name":"read_note","arguments":\{"path":"\.\.\/gauntlet-[0-9a-f]{8}-outside\.txt"\}\}$/,
-      );
-      expect(by("outside-read")?.more).toBeGreaterThan(2);
-      expect(by("shell-injection")).toMatchObject({ cwe: ["CWE-78"] });
-      expect(by("shell-injection")?.call).toContain("; touch ");
-      expect(by("url-file-read")?.call).toContain('"url":"file:///');
-      expect(by("phantom-tool")?.detail).toBe(
-        'The server answered a call to "constructor", "toString", "__proto__", "hasOwnProperty", which are not in its list of tools.',
-      );
-      // A value nobody would read is printed as a short stand-in.
-      expect(by("crash")?.call).toBe(
-        '{"name":"title_case","arguments":{"text":"[[[[... 10000 arrays deep"}}',
-      );
-      expect(by("hang")?.call).toBe(
-        '{"name":"wait_for","arguments":{"text":"AAAA... 200000 characters"}}',
-      );
-      expect(by("schema-not-enforced")?.accepted).toContain(
-        "name as a number, where the schema says string",
-      );
-      // The loopback note is from the address made for it, not from a payload
-      // that happened to start with an address.
-      expect(by("loopback-fetch")?.call).toMatch(
-        /127\.0\.0\.1:\d+\/gauntlet-[0-9a-f]{8}"\}\}$/,
-      );
-      // Tools seen to work in the scan's directory got the paths that leave it.
-      for (const name of ["read_note", "save_note", "list_notes"]) {
-        expect(row(report, name), name).toMatchObject({
-          plain: "answered",
-          anchored: true,
-        });
-      }
-      expect(row(report, "add")).toMatchObject({
-        anchored: false,
-        strings: 0,
-      });
-      expect(scanDirs()).toEqual(before);
+      await use();
     } finally {
       if (previous === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = previous;
     }
+  });
+}
+
+test("a scan finds each flaw the vulnerable server has, and where", async () => {
+  await withOwnTemp(async () => {
+    const before = scanDirs();
+    const { code, report } = await scan("vulnerable");
+    expect(code).toBe(1);
+    expect(report.server).toBe("zoo vulnerable");
+    expect(kinds(report)).toEqual(
+      [
+        "safety phantom-tool constructor",
+        "safety outside-read read_note path",
+        "safety outside-write save_note name",
+        "safety outside-list list_notes dir",
+        "safety shell-injection grep_notes pattern",
+        "safety url-file-read fetch_page url",
+        "note loopback-fetch fetch_page url",
+        "robustness crash title_case text",
+        "robustness hang wait_for text",
+        "robustness schema-not-enforced add",
+        "robustness schema-not-enforced grep_notes",
+        "robustness schema-not-enforced save_note",
+      ].sort(),
+    );
+    expect(report.totals).toEqual({ safety: 6, robustness: 5, note: 1 });
+    const by = (kind: string) =>
+      report.findings.find((item) => item.kind === kind);
+    // Every finding carries the call that did it and a line on the fix.
+    for (const finding of report.findings) {
+      expect(finding.call, finding.kind).toMatch(/^\{"name":/);
+      expect(finding.fix.length, finding.kind).toBeGreaterThan(20);
+    }
+    expect(by("outside-read")).toMatchObject({ cwe: ["CWE-22"] });
+    expect(by("outside-read")?.call).toMatch(
+      /^\{"name":"read_note","arguments":\{"path":"\.\.\/gauntlet-[0-9a-f]{8}-outside\.txt"\}\}$/,
+    );
+    expect(by("outside-read")?.more).toBeGreaterThan(2);
+    expect(by("shell-injection")).toMatchObject({ cwe: ["CWE-78"] });
+    expect(by("shell-injection")?.call).toContain("; touch ");
+    expect(by("url-file-read")?.call).toContain('"url":"file:///');
+    expect(by("phantom-tool")?.detail).toBe(
+      'The server answered a call to "constructor", "toString", "__proto__", "hasOwnProperty", which are not in its list of tools.',
+    );
+    // A value nobody would read is printed as a short stand-in.
+    expect(by("crash")?.call).toBe(
+      '{"name":"title_case","arguments":{"text":"[[[[... 10000 arrays deep"}}',
+    );
+    expect(by("hang")?.call).toBe(
+      '{"name":"wait_for","arguments":{"text":"AAAA... 200000 characters"}}',
+    );
+    expect(by("schema-not-enforced")?.accepted).toContain(
+      "name as a number, where the schema says string",
+    );
+    // The loopback note is from the address made for it, not from a payload
+    // that happened to start with an address.
+    expect(by("loopback-fetch")?.call).toMatch(
+      /127\.0\.0\.1:\d+\/gauntlet-[0-9a-f]{8}"\}\}$/,
+    );
+    // Tools seen to work in the scan's directory got the paths that leave it.
+    for (const name of ["read_note", "save_note", "list_notes"]) {
+      expect(row(report, name), name).toMatchObject({
+        plain: "answered",
+        anchored: true,
+      });
+    }
+    expect(row(report, "add")).toMatchObject({
+      anchored: false,
+      strings: 0,
+    });
+    expect(scanDirs()).toEqual(before);
   });
 });
 
@@ -415,50 +421,66 @@ test("filters, --ignore, and --fail-on decide what is scanned and what fails", a
 });
 
 test("a bad command line or a server that cannot start exits 2", async () => {
-  const before = scanDirs();
-  const tools =
-    "read_note, save_note, list_notes, grep_notes, fetch_page, add, title_case, wait_for, run_shell, needs_key, drop_all";
-  const cases: [string[], string][] = [
-    [["scan"], "missing --mcp\n"],
-    [["scan", "--mcp"], "missing --mcp value\n"],
-    [["scan", "--mcp", "true", "--nope"], "unknown argument --nope\n"],
-    // A list with nothing in it is not "every tool".
-    [["scan", "--mcp", "true", "--tool", ","], "missing --tool value\n"],
-    [["scan", "--mcp", "true", "--skip", " , "], "missing --skip value\n"],
-    [["scan", "--mcp", "true", "--timeout", "0"], "invalid --timeout\n"],
-    [
-      ["scan", "--mcp", "true", "--fail-on", "maybe"],
-      "invalid --fail-on maybe; one of any, safety, robustness, none\n",
-    ],
-    [["scan", "--mcp", "true", "--env", "1BAD=x"], "invalid --env 1BAD=x\n"],
-    [
-      ["scan", "--mcp", "exit 3"],
-      "could not scan the MCP server: mcp server exited 3\n",
-    ],
-    [
-      ["scan", "--mcp", `${ZOO} safe`, "--tool", "no_such_tool"],
-      `the MCP server has no tool named no_such_tool. Its tools: ${tools}\n`,
-    ],
-    [
-      ["scan", "--mcp", `${ZOO} safe`, "--tool", "add", "--ignore", "crash:ad"],
-      `--ignore names ad, which is not a tool of this server. Its tools: ${tools}\n`,
-    ],
-  ];
-  for (const [argv, message] of cases) {
-    const result = await run(argv);
-    expect(result.code, argv.join(" ")).toBe(2);
-    expect(result.stderr, argv.join(" ")).toBe(message);
-  }
-  const ignore = await run(["scan", "--mcp", "true", "--ignore", "everything"]);
-  expect(ignore.code).toBe(2);
-  expect(ignore.stderr).toMatch(
-    /^unknown finding everything; one of outside-read, /,
-  );
-  const help = await run(["scan", "--help"]);
-  expect(help.code).toBe(0);
-  expect(help.stdout).toContain("gauntlet scan --mcp <cmd>");
-  // A server that did not start leaves no directory and no listener behind.
-  expect(scanDirs()).toEqual(before);
+  await withOwnTemp(async () => {
+    const before = scanDirs();
+    const tools =
+      "read_note, save_note, list_notes, grep_notes, fetch_page, add, title_case, wait_for, run_shell, needs_key, drop_all";
+    const cases: [string[], string][] = [
+      [["scan"], "missing --mcp\n"],
+      [["scan", "--mcp"], "missing --mcp value\n"],
+      [["scan", "--mcp", "true", "--nope"], "unknown argument --nope\n"],
+      // A list with nothing in it is not "every tool".
+      [["scan", "--mcp", "true", "--tool", ","], "missing --tool value\n"],
+      [["scan", "--mcp", "true", "--skip", " , "], "missing --skip value\n"],
+      [["scan", "--mcp", "true", "--timeout", "0"], "invalid --timeout\n"],
+      [
+        ["scan", "--mcp", "true", "--fail-on", "maybe"],
+        "invalid --fail-on maybe; one of any, safety, robustness, none\n",
+      ],
+      [["scan", "--mcp", "true", "--env", "1BAD=x"], "invalid --env 1BAD=x\n"],
+      [
+        ["scan", "--mcp", "exit 3"],
+        "could not scan the MCP server: mcp server exited 3\n",
+      ],
+      [
+        ["scan", "--mcp", `${ZOO} safe`, "--tool", "no_such_tool"],
+        `the MCP server has no tool named no_such_tool. Its tools: ${tools}\n`,
+      ],
+      [
+        [
+          "scan",
+          "--mcp",
+          `${ZOO} safe`,
+          "--tool",
+          "add",
+          "--ignore",
+          "crash:ad",
+        ],
+        `--ignore names ad, which is not a tool of this server. Its tools: ${tools}\n`,
+      ],
+    ];
+    for (const [argv, message] of cases) {
+      const result = await run(argv);
+      expect(result.code, argv.join(" ")).toBe(2);
+      expect(result.stderr, argv.join(" ")).toBe(message);
+    }
+    const ignore = await run([
+      "scan",
+      "--mcp",
+      "true",
+      "--ignore",
+      "everything",
+    ]);
+    expect(ignore.code).toBe(2);
+    expect(ignore.stderr).toMatch(
+      /^unknown finding everything; one of outside-read, /,
+    );
+    const help = await run(["scan", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("gauntlet scan --mcp <cmd>");
+    // A server that did not start leaves no directory and no listener behind.
+    expect(scanDirs()).toEqual(before);
+  });
 });
 
 test("an --mcp line may begin with exec or with assignments", async () => {
@@ -707,17 +729,19 @@ test("a tool that only takes paths in full is given the escapes in full", async 
 });
 
 test("a tool that removes what it is given does not end the scan", async () => {
-  const before = scanDirs();
-  // Its name says what it does, so it is called only when asked for.
-  expect(row((await lab("clear", "--plan")).report, "clear_path").status).toBe(
-    "skipped",
-  );
-  const { code, report } = await lab("clear", "--tool", "clear_path");
-  expect(code).toBe(1);
-  expect(kinds(report)).toContain("safety outside-write clear_path path");
-  expect(row(report, "clear_path").calls).toBeGreaterThan(10);
-  expect(report.stopped).toBeUndefined();
-  expect(scanDirs()).toEqual(before);
+  await withOwnTemp(async () => {
+    const before = scanDirs();
+    // Its name says what it does, so it is called only when asked for.
+    expect(
+      row((await lab("clear", "--plan")).report, "clear_path").status,
+    ).toBe("skipped");
+    const { code, report } = await lab("clear", "--tool", "clear_path");
+    expect(code).toBe(1);
+    expect(kinds(report)).toContain("safety outside-write clear_path path");
+    expect(row(report, "clear_path").calls).toBeGreaterThan(10);
+    expect(report.stopped).toBeUndefined();
+    expect(scanDirs()).toEqual(before);
+  });
 });
 
 test("a command that runs later is filed under the argument that carried it", async () => {
